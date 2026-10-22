@@ -1,0 +1,50 @@
+"""Discord answers chosen by name, never typed as IDs.
+
+What is checked: a bot in one Discord server never asks which server, a bot
+in several says so in words, and the invite link carries the scope that lets
+the bot publish /link and /unlink.
+"""
+from pathlib import Path
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import discover  # noqa: E402
+
+
+class WhichDiscordServer(unittest.TestCase):
+
+    def test_one_server_is_used_without_asking(self):
+        with mock.patch.object(discover, "discord_guilds", return_value=[("42", "Mine")]), \
+                mock.patch.object(discover, "discord_channels",
+                                  return_value=[("7", "General / #chat")]) as channels:
+            options = discover.options_for("discord.channel", "token")
+        channels.assert_called_once_with("token", "42")
+        self.assertEqual(options, [("7", "General / #chat")])
+
+    def test_several_servers_ask_for_one_in_words(self):
+        with mock.patch.object(discover, "discord_guilds", return_value=[("1", "A"), ("2", "B")]):
+            with self.assertRaises(discover.DiscoveryError) as told:
+                discover.options_for("discord.role", "token")
+        self.assertIn("2 Discord servers", str(told.exception))
+
+    def test_a_chosen_server_wins(self):
+        with mock.patch.object(discover, "discord_guilds") as guilds, \
+                mock.patch.object(discover, "discord_roles", return_value=[("5", "@Mods")]) as roles:
+            discover.options_for("discord.role", "token", {"discord_guild": "99"})
+        guilds.assert_not_called()
+        roles.assert_called_once_with("token", "99")
+
+
+class Invite(unittest.TestCase):
+
+    def test_the_invite_lets_the_bot_publish_slash_commands(self):
+        url = discover.invite_url("123")
+        self.assertIn("scope=bot%20applications.commands", url)
+        self.assertIn("client_id=123", url)
+
+
+if __name__ == "__main__":
+    unittest.main()
