@@ -39,8 +39,10 @@ If they disagree, `w4ve sync` makes the second one match the first.
 """
 
 import argparse
+import contextlib
 import difflib
 import hashlib
+import io
 import json
 import os
 import re
@@ -1590,12 +1592,13 @@ def cmd_init(args, index):
     if adopting:
         cmd_adopt(argparse.Namespace(dir=str(root), dry_run=False), index)
 
+    if getattr(args, "quiet_next", False):
+        return 0
     say()
     if mcdr:
         say("MCDR is still the one that starts this server. When you want W4VE to:")
-        say("  stop MCDR (nothing of it is moved), then `w4ve run`; "
-            "`w4ve plugins` first says whether your plugins will run")
-        say(Out.dim("  going back is starting MCDR again"))
+        say(f"  {Out.bold('w4ve migrate mcdr plan')}  every step, and the way back")
+        say(Out.dim("  nothing of MCDR is moved; going back is starting MCDR again"))
     elif args.client:
         say(f"Next: {Out.bold('w4ve install <piece>')}  (`w4ve search <text>` finds one)")
     else:
@@ -3631,8 +3634,8 @@ def cmd_preflight(args, index):
         blockers.append(f"MCDR says the server lives in {declared}/, which does "
                         f"not exist")
     if server:
-        if server.game_dir_name != declared:
-            blockers.append(f"w4ve.toml says game_dir = \"{server.game_dir_name}\" "
+        if server.game_dir != declared:
+            blockers.append(f"w4ve.toml says game_dir = \"{server.game_dir}\" "
                             f"and MCDR says {declared!r}: plugins write to paths "
                             f"relative to it, so this is the difference between "
                             f"a backup and an empty folder")
@@ -3702,7 +3705,7 @@ def cmd_preflight(args, index):
     # somebody who should be admin is not.
     if permission.is_file():
         try:
-            from mcdr.permission import PermissionFile
+            from mcdr.permission import LEVELS, PermissionFile
         except ImportError:
             PermissionFile = None
         if PermissionFile is None:
@@ -3710,8 +3713,7 @@ def cmd_preflight(args, index):
         else:
             complaints = []
             perms = PermissionFile(permission, on_problem=complaints.append)
-            perms.load()
-            counted = {level: len(perms.names_at(level))
+            counted = {level: len(perms.players(LEVELS[level]))
                        for level in ("owner", "admin", "helper")}
             people = sum(counted.values())
             say(f"{Out.ok('permissions')}  {people} named "
@@ -3769,9 +3771,306 @@ def cmd_preflight(args, index):
             f"{'s' if len(blockers) != 1 else ''} to fix first")
         return 1
     say(f"{Out.ok('ready')}  nothing is in the way of a cutover")
-    note("`w4ve preflight --load` loads the plugins for real, which is the "
-         "rehearsal")
-    note("the steps themselves are in docs/cutover-del-mirror.md")
+    note("`w4ve migrate mcdr inspect --load` loads the plugins for real, "
+         "which is the rehearsal")
+    note("`w4ve migrate mcdr plan` says every step of the move, and the way back")
+    return 0
+
+
+# --------------------------------------------------------------- migrate mcdr
+#
+# docs/cutover-del-mirror.md, as a command. The rules come from the manifesto
+# and from walking that document on a real MCDR install:
+#
+# - never two wrappers on one server: a cutover with MCDR still running is
+#   refused, not warned about;
+# - nothing of MCDR is moved, rewritten or deleted, so going back is starting
+#   MCDR again, which was the step that made the whole thing safe to try;
+# - every step says the next one, and `status` says where you are.
+
+def migration_path(root):
+    return Path(root) / "w4ve" / "migration.json"
+
+
+def migration_state(root):
+    try:
+        return json.loads(migration_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_migration(root, data):
+    path = migration_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def mcdr_processes(root):
+    """(pid, command line) of every MCDR running from this folder, from /proc.
+
+    Matched by working directory, because that is what makes two of them a
+    danger: an MCDR for another server on the same machine is none of ours.
+    """
+    found = []
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return found
+    root = Path(root).resolve()
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes().replace(b"\0", b" ")
+            command = command.decode("utf-8", "replace").strip()
+            if "mcdreforged" not in command.lower():
+                continue
+            if Path(os.readlink(entry / "cwd")).resolve() != root:
+                continue
+        except OSError:
+            continue
+        found.append((int(entry.name), command))
+    return found
+
+
+def backup_line(root):
+    """How this server already takes a backup, if one of its plugins does."""
+    names = " ".join(p.name.lower() for p in (Path(root) / "plugins").glob("*")) \
+        if (Path(root) / "plugins").is_dir() else ""
+    if "primebackup" in names:
+        return "!!pb make before-w4ve"
+    if "quickbackup" in names:
+        return "!!qb make before-w4ve"
+    return None
+
+
+def cmd_migrate(args, index):
+    """Move a server from MCDReforged to W4VE, and back, one step at a time."""
+    root = Path(args.dir or ".").resolve()
+    step = args.step
+    if step == "inspect":
+        return cmd_preflight(args, index)
+    if step == "status":
+        return migrate_status(root)
+    if not read_mcdr_config(root) and step in ("plan", "cutover"):
+        problem("there is no MCDR here (no config.yml), so there is nothing to move from")
+        note("a server without MCDR only needs `w4ve init`")
+        return 1
+    return {"plan": migrate_plan, "cutover": migrate_cutover,
+            "verify": migrate_verify, "rollback": migrate_rollback}[step](root, args)
+
+
+def migrate_status(root):
+    state = migration_state(root)
+    if not state:
+        say("no migration started here")
+        say(Out.dim("    `w4ve migrate mcdr plan` is where it starts"))
+        return 0
+    say(f"from {state.get('from', 'mcdr')}: {Out.bold(state.get('phase', '?'))}"
+        f"  {Out.dim(state.get('at', ''))}")
+    for when, what in state.get("history", []):
+        say(Out.dim(f"  {when}  {what}"))
+    following = {"planned": "w4ve migrate mcdr cutover, with MCDR stopped",
+                 "cutover": "w4ve run, then w4ve migrate mcdr verify",
+                 "verified": "keep it running a few days; rollback stays possible",
+                 "rolled_back": "start MCDR as before"}.get(state.get("phase"))
+    if following:
+        say(f"next: {following}")
+    return 0
+
+
+def _record(root, phase, what, **extra):
+    state = migration_state(root)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+    state.setdefault("from", "mcdr")
+    state.update(extra, phase=phase, at=stamp)
+    state.setdefault("history", []).append([stamp, what])
+    save_migration(root, state)
+    return state
+
+
+def migrate_plan(root, args):
+    mcdr = read_mcdr_config(root)
+    game_dir, _ = detect_game_dir(root, mcdr)
+    start = mcdr.get("start_command") or ""
+    running = mcdr_processes(root)
+    backup = backup_line(root)
+    has_toml = (root / "w4ve.toml").exists()
+
+    say(Out.bold(f"Moving {root.name} from MCDR to W4VE"))
+    say()
+    say(Out.bold("Before"))
+    say(f"  1. a backup with what you already use"
+        + (f": {backup}" if backup else ", whatever that is"))
+    say("  2. `w4ve migrate mcdr inspect --load` says ready, which loads your "
+        "plugins against nothing")
+    say()
+    say(Out.bold("The move"))
+    say("  3. stop MCDR. Stop it, do not uninstall it: plugins/, config/, "
+        "config.yml, permission.yml")
+    say(f"     and {game_dir}/ all stay exactly where they are")
+    say("  4. `w4ve migrate mcdr cutover`: "
+        + ("checks w4ve.toml against MCDR's config.yml"
+           if has_toml else
+           f"writes w4ve.toml (game in {game_dir}/, start command copied as it is)")
+        + ", keeps a copy of config.yml and permission.yml in w4ve/migration/")
+    say("  5. start it with `w4ve run`. In a panel or a container, that is the "
+        "new startup command:")
+    say("     the guardian is the main process, not a wrapper inside another one")
+    say("  6. `w4ve migrate mcdr verify`: the server is ready, the plugins loaded, "
+        "your staff list is there")
+    say()
+    say(Out.bold("Going back, at any point"))
+    say("  stop W4VE (`w4ve migrate mcdr rollback`) and start MCDR the way you "
+        "always did"
+        + (f":\n     {running[0][1]}" if running else ""))
+    say(Out.dim("  MCDR never reads w4ve.toml or w4ve/, so nothing has to be undone"))
+    if start:
+        say()
+        say(Out.dim(f"start command that will be copied: {start}"))
+    if not args.dry_run:
+        _record(root, "planned", "plan shown",
+                game_dir=game_dir,
+                **({"mcdr_command": running[0][1]} if running else {}))
+    return 0
+
+
+def migrate_cutover(root, args):
+    running = mcdr_processes(root)
+    if running:
+        problem(f"MCDR is still running here (pid {running[0][0]}). Stop it first: "
+                "two wrappers on one server is how a world gets corrupted")
+        return 1
+    # The inspection again, silently: what was ready an hour ago may not be.
+    with contextlib.redirect_stdout(io.StringIO()):
+        ready = cmd_preflight(argparse.Namespace(dir=str(root), load=False), None)
+    if ready != 0:
+        problem("the inspection finds something in the way; "
+                "`w4ve migrate mcdr inspect` says what")
+        return 1
+    mcdr = read_mcdr_config(root)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    snapshot = root / "w4ve" / "migration" / f"mcdr-{stamp}"
+    keep = [name for name in ("config.yml", "permission.yml") if (root / name).is_file()]
+    say(Out.bold("Cutover"))
+    say(f"  copy {', '.join(keep)} into {snapshot.relative_to(root)}/")
+    if not (root / "w4ve.toml").exists():
+        say("  write w4ve.toml from MCDR's config.yml")
+    say(Out.dim("  nothing of MCDR is moved or deleted"))
+    if args.dry_run:
+        say(Out.dim("\ndry run, nothing was written"))
+        return 0
+    snapshot.mkdir(parents=True, exist_ok=True)
+    for name in keep:
+        shutil.copy2(root / name, snapshot / name)
+    if not (root / "w4ve.toml").exists():
+        try:
+            catalog = load_index(getattr(args, "index", None))
+        except SystemExit:
+            catalog = None
+        code = cmd_init(argparse.Namespace(
+            dir=str(root), name=None, mc=None, client=False, force=False,
+            dry_run=False, yes=True, create=False, accept_eula=False,
+            memory=None, quiet_next=True), catalog)
+        if code != 0:
+            return code
+    _record(root, "cutover", "MCDR stopped, w4ve.toml in place",
+            snapshot=str(snapshot.relative_to(root)),
+            start=(mcdr or {}).get("start_command") or "")
+    say()
+    say(f"{Out.ok('ok')}  ready for W4VE")
+    say(f"Next: {Out.bold('w4ve run')}  (in a panel: make it the startup command), "
+        f"then {Out.bold('w4ve migrate mcdr verify')}")
+    return 0
+
+
+def migrate_verify(root, args):
+    server = Server(root) if (root / "w4ve.toml").exists() else None
+    if server is None:
+        problem("no w4ve.toml here yet: `w4ve migrate mcdr cutover` comes first")
+        return 1
+    rt = need_runtime()
+    if rt is None:
+        return 2
+    checks = []
+
+    def check(ok, what, detail=""):
+        checks.append(ok)
+        mark = Out.ok("ok  ") if ok else Out.bad("FAIL")
+        say(f"  {mark}  {what}" + (Out.dim(f"  {detail}") if detail else ""))
+
+    client = rt.Client(root)
+    live = client.call({"cmd": "status"}) if client.connected() else None
+    check(bool(live and live.get("ok")), "the guardian is running",
+          "" if live else "start it with `w4ve run`")
+    process = next((p for p in (live or {}).get("processes", [])
+                    if p.get("name") == "server"), None)
+    check(bool(process and process.get("state") == "running" and process.get("ready")),
+          "the server is up and ready",
+          (process or {}).get("state", "not running"))
+    others = mcdr_processes(root)
+    check(not others, "MCDR is not running at the same time",
+          f"pid {others[0][0]}" if others else "")
+    mcdr = mcdr_module()
+    expected = []
+    if mcdr is not None and (root / "plugins").is_dir():
+        expected = mcdr.report(root / "plugins")["plugins"]
+    plugins = (live or {}).get("plugins") or {}
+    loaded = plugins.get("loaded") or []
+    check(len(loaded) >= len(expected) and not plugins.get("problems"),
+          f"{len(loaded)} of {len(expected)} plugins loaded",
+          "; ".join(str(p) for p in (plugins.get("problems") or [])[:3]))
+    permission = root / "permission.yml"
+    if permission.is_file():
+        try:
+            from mcdr.permission import LEVELS, PermissionFile
+            perms = PermissionFile(permission, on_problem=lambda line: None)
+            owners = len(perms.players(LEVELS["owner"])) + len(perms.players(LEVELS["admin"]))
+            check(owners > 0, "your staff list is read", f"{owners} owner or admin")
+        except ImportError:
+            check(False, "your staff list is read", "this w4ve cannot read permission.yml")
+    say()
+    if all(checks):
+        if not args.dry_run:
+            _record(root, "verified", "verify passed")
+        say(f"{Out.ok('verified')}  W4VE runs this server")
+        say(Out.dim("    keep it a few days; `w4ve migrate mcdr rollback` still "
+                    "goes back while MCDR's files are untouched"))
+        return 0
+    say(f"{Out.bad('not yet')}  {checks.count(False)} check"
+        f"{'s' if checks.count(False) != 1 else ''} failed")
+    return 1
+
+
+def migrate_rollback(root, args):
+    state = migration_state(root)
+    rt = runtime_module()
+    client = rt.Client(root) if rt is not None and (root / "w4ve.toml").exists() else None
+    connected = bool(client and client.connected())
+    say(Out.bold("Going back to MCDR"))
+    if connected:
+        say("  stop the server under W4VE, saving first, then the guardian")
+    say("  leave every file where it is: MCDR never reads w4ve.toml or w4ve/")
+    if args.dry_run:
+        say(Out.dim("\ndry run, nothing was stopped"))
+        return 0
+    if connected:
+        if not args.yes and sys.stdin.isatty() and not ask(
+                "Stop the server now? Players on it are disconnected", default=False):
+            say("nothing was stopped")
+            return 0
+        reply = client.call({"cmd": "stop", "process": "server"}, timeout=180)
+        if not reply.get("ok"):
+            problem(reply.get("error") or reply.get("message") or "the stop failed")
+            return 1
+        client.call({"cmd": "shutdown"}, timeout=30)
+        say(f"{Out.ok('ok')}  stopped")
+    _record(root, "rolled_back", "back to MCDR")
+    say()
+    command = state.get("mcdr_command") or "python3 -m mcdreforged"
+    say(f"Now start MCDR the way you always did: {Out.bold(command)}")
+    say(Out.dim("  in a panel: put the old startup command back"))
     return 0
 
 
@@ -4836,6 +5135,18 @@ def build_parser():
     logs.add_argument("--journal", action="store_true",
                       help="the guardian journal instead of the console")
 
+    migrate = add("migrate", cmd_migrate,
+                  "move a server from MCDReforged to W4VE, and back")
+    migrate.add_argument("source", choices=["mcdr"], help="where the server comes from")
+    migrate.add_argument("step", choices=["inspect", "plan", "cutover", "verify",
+                                          "rollback", "status"],
+                         help="inspect: can it move today. plan: every step and the "
+                              "way back. cutover: with MCDR stopped, hand it to W4VE. "
+                              "verify: is it all there. rollback: back to MCDR. "
+                              "status: where the move is")
+    migrate.add_argument("--load", action="store_true",
+                         help="inspect: load the plugins for real, against nothing")
+
     self_update = add("self-update", cmd_self_update,
                       "update w4ve itself to the newest release")
     self_update.add_argument("--check", action="store_true",
@@ -4846,7 +5157,7 @@ def build_parser():
 
     for name in ("run", "start", "stop", "console", "logs", "pack", "repair",
                  "plugins", "configure", "http", "storage", "dev", "api", "exec-service",
-                 "prepare", "source", "permissions", "self-update", "help"):
+                 "prepare", "source", "permissions", "self-update", "help", "migrate"):
         subparsers.choices[name].set_defaults(needs_index=False)
 
     # --help lists them in the order somebody meets them, not the order the
