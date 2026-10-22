@@ -137,6 +137,18 @@ class LinkTests(unittest.TestCase):
         self.authority.link_confirm_discord("alpha", self.game_code(BOB, "Bob"), "2", "second")
         self.assertFalse(self.authority.link_status_player(self.session(), "wavechat")["linked"])
 
+    def test_a_link_says_which_older_link_it_took_away(self):
+        first = self.authority.link_confirm_discord("alpha", self.game_code(), "1", "first")
+        self.assertEqual(first["replaced"], [])
+        again = self.authority.link_confirm_discord("alpha", self.game_code(), "1", "first")
+        self.assertEqual(again["replaced"], [])
+        moved = self.authority.link_confirm_discord("alpha", self.game_code(), "2", "second")
+        self.assertEqual([(r["discord_id"], r["minecraft_name"]) for r in moved["replaced"]], [("1", "Alice")])
+        both = self.authority.link_confirm_discord("alpha", self.game_code(BOB, "Bob"), "3", "third")
+        self.assertEqual(both["replaced"], [])
+        crossed = self.authority.link_confirm_discord("alpha", self.game_code(BOB, "Bob"), "2", "second")
+        self.assertEqual(sorted(r["discord_id"] for r in crossed["replaced"]), ["2", "3"])
+
     def test_unlinking_works_from_both_sides(self):
         self.authority.link_confirm_discord("alpha", self.game_code(), "1", "x")
         self.assertTrue(self.authority.unlink_player(self.session(), "wavechat")["removed"])
