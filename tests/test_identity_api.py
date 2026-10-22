@@ -67,7 +67,7 @@ class IdentityApiTests(unittest.TestCase):
                                  "player_proof": 1, "instance_sessions": 1,
                                  "connection_context": 1, "resource_recipients": 1,
                                  "policy_revision": 1, "editable_profiles": 1,
-                                 "account_links": 1}})
+                                 "account_links": 1, "community_servers": 1}})
         self.api.tokens_required = False
         with self.assertRaises(Denied):
             self.anonymous.identity_health()
@@ -85,6 +85,24 @@ class IdentityApiTests(unittest.TestCase):
         code = service.identity_discord_link_code("alpha", "123456789", "alice_dc")["code"]
         service.identity_link_confirm(player, "wavechat", code)
         self.assertTrue(service.identity_unlink(player, "wavechat")["removed"])
+
+    def test_a_second_server_joins_by_code_over_the_sdk(self):
+        from identity import Authority
+        local = Authority(Path(self.temp.name) / "w4ve/identity/authority.sqlite3")
+        first = local.provision_binding("chat", "wavechat", [
+            {"id": "global", "name": "Global chat", "operations": ["read", "send"]}])
+        admin, service = self.clients["admin"], self.clients["identity"]
+        admin.identity_name_server(first["community"], first["instance"], "smp")
+        for scope in ("read", "write", "identity"):
+            with self.assertRaises(Denied):
+                self.clients[scope].identity_invite_server("chat", "cmp")
+        code = admin.identity_invite_server("chat", "cmp")["code"]
+        joined = service.identity_join_server(code)
+        self.assertEqual(joined["community"], first["community"])
+        servers = service.identity_servers(first["community"])["servers"]
+        self.assertEqual([row["name"] for row in servers], ["cmp", "smp"])
+        with self.assertRaises(W4VEError):
+            service.identity_join_server(code)
 
     def test_operators_without_the_identity_scope_cannot_link(self):
         for scope in ("read", "write"):

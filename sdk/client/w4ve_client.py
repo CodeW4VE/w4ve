@@ -279,6 +279,21 @@ class W4VE:
         return self.call("POST", "/v1/identity/discord-unlink",
                          {"community": community, "discord_id": discord_id})
 
+    # ---------------------------------------------------------- community servers
+
+    def identity_invite_server(self, owner, name):
+        return self.call("POST", "/v1/identity/invite-server", {"owner": owner, "name": name})
+
+    def identity_name_server(self, community, instance, name):
+        return self.call("POST", "/v1/identity/name-server",
+                         {"community": community, "instance": instance, "name": name})
+
+    def identity_servers(self, community):
+        return self.call("POST", "/v1/identity/servers", {"community": community})
+
+    def identity_join_server(self, code):
+        return self.call("POST", "/v1/identity/join-server", {"code": code})
+
     def identity_links(self, community, subjects=(), discord_ids=()):
         return self.call("POST", "/v1/identity/links",
                          {"community": community, "subjects": list(subjects),

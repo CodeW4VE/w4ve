@@ -57,6 +57,13 @@ def discord_key(value):
     return value
 
 
+def server_name(value):
+    """What players call a server in a command: `/chat cmp off`."""
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,23}", value):
+        raise ValueError("a server name is 1-24 lowercase letters, digits, - or _")
+    return value
+
+
 def account_name(value, maximum=64):
     if (not isinstance(value, str) or not 1 <= len(value.strip()) <= maximum
             or any(unicodedata.category(char).startswith("C") for char in value)):
@@ -134,6 +141,13 @@ class Authority:
                     name TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(community,code));
                 CREATE TABLE IF NOT EXISTS identity_link_failures (
                     community TEXT NOT NULL,who TEXT NOT NULL,at INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS identity_instance_names (
+                    community TEXT NOT NULL,instance TEXT NOT NULL,name TEXT NOT NULL,
+                    PRIMARY KEY(community,instance),UNIQUE(community,name));
+                CREATE TABLE IF NOT EXISTS identity_invites (
+                    community TEXT NOT NULL,code TEXT PRIMARY KEY,audience TEXT NOT NULL,
+                    resources TEXT NOT NULL,name TEXT NOT NULL,expires INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS identity_invite_failures (at INTEGER NOT NULL);
             """)
             db.execute("BEGIN IMMEDIATE")
             if "connection" not in {row[1] for row in db.execute("PRAGMA table_info(identity_sessions)")}:
@@ -795,3 +809,98 @@ class Authority:
                                 "linked_at": row["linked_at"]})
             return {"community": community, "links": out,
                     "policy_revision": self._revision(db, community)}
+
+
+    # --------------------------------------------------------- community servers
+    #
+    # A community is several Minecraft servers around one hub. The first one
+    # is paired locally; every other one joins with a one-time code the admin
+    # of the first one hands over, so nobody copies a secret or an ID between
+    # machines. Each server has a name people can type (`smp`, `cmp`), because
+    # `i_3f9c...` is not something anybody says in a chat command.
+
+    INVITE_LIFETIME = 1800
+    INVITE_ATTEMPTS = 20
+
+    def name_instance(self, community, instance, name):
+        key(community)
+        key(instance)
+        server_name(name)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM identity_instances WHERE community=? AND instance=?",
+                          (community, instance)).fetchone() is None:
+                raise IdentityDenied("instance unavailable")
+            taken = db.execute("SELECT instance FROM identity_instance_names WHERE community=? AND name=?",
+                               (community, name)).fetchone()
+            if taken is not None and taken["instance"] != instance:
+                raise IdentityConflict("another server already has that name")
+            db.execute("INSERT INTO identity_instance_names VALUES (?,?,?) ON CONFLICT(community,instance) "
+                       "DO UPDATE SET name=excluded.name", (community, instance, name))
+            self._changed(db, community)
+        return {"community": community, "instance": instance, "name": name}
+
+    def community_servers(self, community):
+        with self._db() as db:
+            self._known_community(db, community)
+            rows = db.execute("""SELECT i.instance,i.enabled,n.name FROM identity_instances i
+                LEFT JOIN identity_instance_names n ON n.community=i.community AND n.instance=i.instance
+                WHERE i.community=? ORDER BY n.name IS NULL, n.name, i.instance""", (community,)).fetchall()
+            return {"community": community, "servers": [
+                {"instance": row["instance"], "name": row["name"] or row["instance"],
+                 "enabled": bool(row["enabled"])} for row in rows]}
+
+    def invite_server(self, owner, name):
+        """A one-time code to add another server to the community of `owner`."""
+        key(owner)
+        server_name(name)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            binding = db.execute("SELECT * FROM identity_bindings WHERE owner=?", (owner,)).fetchone()
+            if binding is None:
+                raise IdentityDenied("this service is not paired yet")
+            if db.execute("SELECT 1 FROM identity_instance_names WHERE community=? AND name=?",
+                          (binding["community"], name)).fetchone():
+                raise IdentityConflict("another server already has that name")
+            now = int(self.clock())
+            db.execute("DELETE FROM identity_invites WHERE expires<=?", (now,))
+            part = lambda: "".join(secrets.choice(LINK_ALPHABET) for _ in range(4))
+            code = "W4-" + part() + "-" + part()
+            db.execute("INSERT INTO identity_invites VALUES (?,?,?,?,?,?)",
+                       (binding["community"], code, binding["audience"], binding["resources"],
+                        name, now + self.INVITE_LIFETIME))
+            return {"code": code, "name": name, "community": binding["community"],
+                    "expires": now + self.INVITE_LIFETIME}
+
+    def join_server(self, code):
+        """Spend an invite: a new paired instance, its issuer secret, its name.
+
+        The code is the whole authorization, so it is long, single use, short
+        lived, and guessing is capped for everybody at once: a joining server
+        has no identity yet to count its tries against.
+        """
+        now = int(self.clock())
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM identity_invite_failures WHERE at<=?", (now - 600,))
+            if db.execute("SELECT COUNT(*) FROM identity_invite_failures").fetchone()[0] >= self.INVITE_ATTEMPTS:
+                raise IdentityThrottled("too many join attempts")
+            wanted = code.strip().upper() if isinstance(code, str) and len(code) <= 32 else ""
+            row = db.execute("SELECT * FROM identity_invites WHERE code=? AND expires>?", (wanted, now)).fetchone()
+            if row is None:
+                db.execute("INSERT INTO identity_invite_failures VALUES (?)", (now,))
+                db.commit()
+                raise IdentityDenied("join code refused")
+            db.execute("DELETE FROM identity_invites WHERE code=?", (wanted,))
+            if db.execute("SELECT 1 FROM identity_instance_names WHERE community=? AND name=?",
+                          (row["community"], row["name"])).fetchone():
+                raise IdentityConflict("another server already has that name")
+            instance, secret = "i_" + uuid.uuid4().hex, secrets.token_hex(32)
+            db.execute("INSERT INTO identity_instances VALUES (?,?,?,1)", (row["community"], instance, secret))
+            db.execute("INSERT INTO identity_instance_names VALUES (?,?,?)", (row["community"], instance, row["name"]))
+            resources = json.loads(row["resources"])
+            db.executemany("INSERT OR IGNORE INTO identity_instance_resources VALUES (?,?,?,?)",
+                           [(row["community"], instance, row["audience"], item["id"]) for item in resources])
+            self._changed(db, row["community"])
+            return {"community": row["community"], "instance": instance, "secret": secret,
+                    "name": row["name"], "audience": row["audience"], "resources": resources}
