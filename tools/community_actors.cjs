@@ -96,6 +96,8 @@ async function main () {
 
   stage = 'hide-then-leave'
   await sleep(1100)
+  // Only this answer counts: the first hide's line is still in his history.
+  bob.lines.length = 0
   bob.chat('/chat smp off')
   await sees(bob, /until you leave\.\s*\[show again\]/, 'second hide')
   bob.quit()
