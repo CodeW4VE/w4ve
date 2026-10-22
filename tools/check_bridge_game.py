@@ -126,7 +126,7 @@ def main():
         server.set_setting('wavechat-server', 'python_bin', sys.executable)
         public_url = 'https://localhost:8792' if relay_mode else 'https://qa.example.invalid'
         if w4ve.main(['--dir', str(community), 'configure', 'wavechat-server',
-                      '--set', 'native_chat=true', '--set', 'public_url=' + public_url]):
+                      '--set', 'native_chat=true', '--set', 'capture_game_chat=true', '--set', 'public_url=' + public_url]):
             raise AssertionError('installed QA hub pairing failed')
         server = w4ve.Server(community)
         fields = dict(server.config['services']['wavechat-hub'])
@@ -179,16 +179,41 @@ def main():
                         context = ssl.create_default_context(cafile=str(inputs / 'qa-tls.crt')) if relay_mode else None
                         with urllib.request.urlopen(url, timeout=2, context=context) as response:
                             return response.status == 200 and json.load(response).get('ok') is True
-                    except OSError:
+                    except urllib.error.HTTPError as answer:
+                        (root / "hub-ready.txt").write_text(str(answer.code) + " " + answer.read().decode(errors="replace"))
+                        return False
+                    except OSError as error:
+                        (root / "hub-ready.txt").write_text("oserror " + repr(error))
                         return False
                 wait_for(hub_ready, process)
             (root / "ready.signal").write_text("network-none QA game only\n")
-            wait_for(lambda: (root / "actors-done.json").exists(), process, 120)
+            def actors_finished():
+                # The Discord half of /link, done the way the bot does it:
+                # the community's service vouches for a Discord account and
+                # types the code the game gave the player.
+                code = root / 'link-code.txt'
+                if hub_mode and code.exists() and not (root / 'link-confirmed.txt').exists():
+                    from identity import Authority
+                    linked = Authority(community / 'w4ve/identity/authority.sqlite3').link_confirm_discord(
+                        paired['community'], code.read_text().strip(), '123456789012345678', 'qa_discord')
+                    (root / 'link-confirmed.txt').write_text(json.dumps(linked))
+                return (root / "actors-done.json").exists()
+            wait_for(actors_finished, process, 170)
             actors = json.loads((root / "actors-done.json").read_text())
             if actors.get("ok") is not True:
                 raise AssertionError("TCP QA actors failed")
             if actors.get("controls") != ["QA_COMMAND_ME", "QA_COMMAND_SAY", "QA_PRIVATE"]:
                 raise AssertionError("control messages did not really reach TCP clients")
+            if os.environ.get('QA_REQUIRE_LINK') == 'true':
+                if actors.get('link') != 'passed':
+                    raise AssertionError('/link was not completed in game')
+                linked = json.loads((root / 'link-confirmed.txt').read_text())
+                if linked.get('minecraft_name') != 'BridgeQA_A' or linked.get('discord_id') != '123456789012345678':
+                    raise AssertionError('/link tied the wrong accounts')
+                from identity import Authority
+                if Authority(community / 'w4ve/identity/authority.sqlite3').link_status_discord(
+                        paired['community'], '123456789012345678')['linked']:
+                    raise AssertionError('/unlink in game did not remove the link')
             if actors.get("respawn") is not True:
                 raise AssertionError("actual game respawn was not checked")
             if os.environ.get('QA_REQUIRE_RESPAWN_DISCOVERY') == 'true' and actors.get('respawnDiscovery') is not True:
@@ -282,6 +307,8 @@ def main():
                 "online_auth_gl_hub_relay": "not tested"}
             if hub_mode:
                 result['hub_canonical_capture'] = 'passed'
+                if os.environ.get('QA_REQUIRE_LINK') == 'true':
+                    result['account_link_in_game'] = 'passed'
                 result['hub_messages'] = len(messages)
                 result['origin_echo_suppressed'] = 'passed'
                 result['online_auth_gl_relay'] = 'not tested'

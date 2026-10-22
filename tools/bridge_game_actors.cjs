@@ -22,7 +22,8 @@ function observeRelayText (bot, text) {
   if (text === '[general] RemoteQA: QA_NATIVE_FILTERED') filteredCounts.set(bot, (filteredCounts.get(bot) || 0) + 1)
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-const timer = setTimeout(() => fail(), 90000)
+const timer = setTimeout(() => fail(), process.env.QA_REQUIRE_LINK === 'true' ? 150000 : 90000)
+let linkResult = 'not tested'
 let stage = 'joining'
 function fail () {
   fs.writeFileSync('/qa/work/actors-done.json', JSON.stringify({ ok: false, stage }))
@@ -151,6 +152,43 @@ async function run () {
     await sleep(1500)
     if (filteredCounts.get(alice) !== 1 || filteredCounts.get(bob)) throw new Error('unmute replayed a skipped live message')
   }
+  if (process.env.QA_REQUIRE_LINK === 'true') {
+    // /link is a server command: the code comes back as a chat line, the
+    // Discord half is confirmed by the driver, and every refusal is read.
+    stage = 'account-link'
+    const said = []
+    const listen = message => said.push(message.toString())
+    alice.on('message', listen)
+    const waitFor = async (pattern, what) => {
+      const deadline = Date.now() + 15000
+      while (Date.now() < deadline) {
+        const found = said.map(line => line.match(pattern)).find(Boolean)
+        if (found) return found
+        await sleep(100)
+      }
+      throw new Error('no ' + what + ' in chat: ' + said.slice(-3).join(' | '))
+    }
+    alice.chat('/link')
+    const code = (await waitFor(/Your link code: ([2-9A-Z]{3}-[2-9A-Z]{3})/, 'link code'))[1]
+    fs.writeFileSync('/qa/work/link-code.txt', code)
+    const confirmed = Date.now() + 15000
+    while (!fs.existsSync('/qa/work/link-confirmed.txt') && Date.now() < confirmed) await sleep(100)
+    if (!fs.existsSync('/qa/work/link-confirmed.txt')) throw new Error('the Discord half never confirmed')
+    await sleep(2200)
+    said.length = 0
+    alice.chat('/link nope')
+    await waitFor(/six letters and numbers/, 'typo explanation')
+    await sleep(2200)
+    said.length = 0
+    alice.chat('/link AAA-AAA')
+    await waitFor(/not valid or has expired/, 'wrong code refusal')
+    await sleep(2200)
+    said.length = 0
+    alice.chat('/unlink')
+    await waitFor(/^Unlinked\./, 'unlink confirmation')
+    alice.removeListener('message', listen)
+    linkResult = 'passed'
+  }
   stage = 'private-controls-respawn-reconnect'
   alice.chat('/msg BridgeQA_B QA_PRIVATE')
   await sleep(500)
@@ -181,7 +219,7 @@ async function run () {
   await quit(bob)
   if (process.env.QA_REQUIRE_NATIVE_PAYLOAD === 'true' && (nativeMessages.length !== 2 || new Set(nativeMessages.map(m => m.id)).size !== 2)) throw new Error('typed native messages missing or repeated')
   if (controls.size !== 3) throw new Error('private or command control message did not reach clients')
-  fs.writeFileSync('/qa/work/actors-done.json', JSON.stringify({ ok: true, proofs, respawn: true, respawnDiscovery: discoveryRenewed, controls: [...controls].sort(), nativeRelay: process.env.QA_REQUIRE_RELAY === 'true' ? 'passed' : 'not tested', nativeFilterNoReplay: process.env.QA_REQUIRE_RELAY === 'true' ? 'passed' : 'not tested', nativeMessages }))
+  fs.writeFileSync('/qa/work/actors-done.json', JSON.stringify({ ok: true, proofs, respawn: true, respawnDiscovery: discoveryRenewed, controls: [...controls].sort(), nativeRelay: process.env.QA_REQUIRE_RELAY === 'true' ? 'passed' : 'not tested', nativeFilterNoReplay: process.env.QA_REQUIRE_RELAY === 'true' ? 'passed' : 'not tested', nativeMessages, link: linkResult }))
   clearTimeout(timer)
 }
 run().catch(fail)
