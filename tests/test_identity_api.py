@@ -66,10 +66,40 @@ class IdentityApiTests(unittest.TestCase):
                              {"ok": True, "service": "identity", "schema": 1, "capabilities": {
                                  "player_proof": 1, "instance_sessions": 1,
                                  "connection_context": 1, "resource_recipients": 1,
-                                 "policy_revision": 1, "editable_profiles": 1}})
+                                 "policy_revision": 1, "editable_profiles": 1,
+                                 "account_links": 1}})
         self.api.tokens_required = False
         with self.assertRaises(Denied):
             self.anonymous.identity_health()
+
+    def test_account_link_round_trip_over_the_sdk(self):
+        player = self.mint()
+        service = self.clients["identity"]
+        code = service.identity_link_code(player, "wavechat")["code"]
+        linked = service.identity_discord_link_confirm("alpha", code, "123456789", "alice_dc")
+        self.assertEqual(linked["subject"], "minecraft:466a0fbd7b87431cab58c1887f577deb")
+        self.assertTrue(service.identity_link_status(player, "wavechat")["linked"])
+        found = service.identity_links("alpha", discord_ids=["123456789"])["links"]
+        self.assertEqual([row["minecraft_name"] for row in found], ["Alice"])
+        self.assertTrue(service.identity_discord_unlink("alpha", "123456789")["removed"])
+        code = service.identity_discord_link_code("alpha", "123456789", "alice_dc")["code"]
+        service.identity_link_confirm(player, "wavechat", code)
+        self.assertTrue(service.identity_unlink(player, "wavechat")["removed"])
+
+    def test_operators_without_the_identity_scope_cannot_link(self):
+        for scope in ("read", "write"):
+            with self.assertRaises(Denied):
+                self.clients[scope].identity_discord_link_code("alpha", "1", "x")
+
+    def test_guessing_codes_is_answered_with_429(self):
+        self.mint()
+        service = self.clients["identity"]
+        for _ in range(5):
+            with self.assertRaises(W4VEError):
+                service.identity_discord_link_confirm("alpha", "AAA-AAA", "9", "guesser")
+        with self.assertRaises(W4VEError) as refused:
+            service.identity_discord_link_confirm("alpha", "AAA-AAA", "9", "guesser")
+        self.assertIn("too many attempts", str(refused.exception))
 
     def test_profile_sdk_requires_service_and_player_grants_and_rejects_claims(self):
         token = self.mint()

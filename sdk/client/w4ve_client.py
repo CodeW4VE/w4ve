@@ -243,6 +243,47 @@ class W4VE:
         return self.call("POST", "/v1/identity/authorize",
                          {"session": session, "audience": audience, "resource": resource, "operation": operation})
 
+    # ------------------------------------------------------------ account links
+    #
+    # One side asks for a code, the other types it. The player side goes with a
+    # player session; the Discord side is vouched for by the calling service,
+    # which holds the bot token and is the only thing Discord tells who it was.
+
+    def identity_link_code(self, session, audience):
+        return self.call("POST", "/v1/identity/link-code", {"session": session, "audience": audience})
+
+    def identity_link_confirm(self, session, audience, code):
+        return self.call("POST", "/v1/identity/link-confirm",
+                         {"session": session, "audience": audience, "code": code})
+
+    def identity_link_status(self, session, audience):
+        return self.call("POST", "/v1/identity/link-status", {"session": session, "audience": audience})
+
+    def identity_unlink(self, session, audience):
+        return self.call("POST", "/v1/identity/unlink", {"session": session, "audience": audience})
+
+    def identity_discord_link_code(self, community, discord_id, discord_name):
+        return self.call("POST", "/v1/identity/discord-link-code",
+                         {"community": community, "discord_id": discord_id, "discord_name": discord_name})
+
+    def identity_discord_link_confirm(self, community, code, discord_id, discord_name):
+        return self.call("POST", "/v1/identity/discord-link-confirm",
+                         {"community": community, "code": code, "discord_id": discord_id,
+                          "discord_name": discord_name})
+
+    def identity_discord_link_status(self, community, discord_id):
+        return self.call("POST", "/v1/identity/discord-link-status",
+                         {"community": community, "discord_id": discord_id})
+
+    def identity_discord_unlink(self, community, discord_id):
+        return self.call("POST", "/v1/identity/discord-unlink",
+                         {"community": community, "discord_id": discord_id})
+
+    def identity_links(self, community, subjects=(), discord_ids=()):
+        return self.call("POST", "/v1/identity/links",
+                         {"community": community, "subjects": list(subjects),
+                          "discord_ids": list(discord_ids)})
+
     # ------------------------------------------------------------ shortcuts
 
     def running(self):
