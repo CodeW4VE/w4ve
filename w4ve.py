@@ -4367,6 +4367,32 @@ def server_running_under_guardian(server):
 # a secret, a community id or an instance id between machines.
 
 IDENTITY_FILE = "config/wavechat/w4ve-identity.json"
+COMPANION_CONFIG = "config/wavechat/wavechat-server.json"
+
+
+def _companion_settings(path, channel):
+    """Turn on receiving and publishing in the companion's own config.
+
+    The companion writes that file once with comments in it and never again,
+    so it belongs to whoever edits it: only these two values are changed, in
+    place, and everything else (comments included) stays as it was.
+    """
+    wanted = {"native_relay": "true", "native_capture_channel": json.dumps(channel)}
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body = ",\n".join(f'  "{key}": {value}' for key, value in wanted.items())
+        path.write_text("{\n  // Written by `w4ve join`. Every other option is described in the\n"
+                        "  // file WaveChat writes; absent means its default.\n"
+                        + body + "\n}\n", encoding="utf-8")
+        return
+    text = path.read_text(encoding="utf-8")
+    for key, value in wanted.items():
+        pattern = re.compile(r'("%s"\s*:\s*)("(?:[^"\\]|\\.)*"|true|false)' % key)
+        if pattern.search(text):
+            text = pattern.sub(lambda match: match.group(1) + value, text, count=1)
+        else:
+            text = text.replace("{", '{\n  "%s": %s,' % (key, value), 1)
+    path.write_text(text, encoding="utf-8")
 
 
 def _paired_piece(server, wanted=None):
@@ -4533,6 +4559,15 @@ def cmd_join(args, index):
     name = str(answer.get("name", "?"))
     say(f"{Out.ok('joined')}  this server is {Out.bold(name)} in the community around {hub}")
     say(Out.dim(f"  identity in {IDENTITY_FILE} (mode 600); its secret is never printed"))
+    channel = answer.get("channel")
+    if isinstance(channel, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", channel):
+        try:
+            _companion_settings(contained(game_root, COMPANION_CONFIG), channel)
+            say(Out.dim(f"  WaveChat here receives the community's chat and sends this server's to #{channel}"))
+        except (ValueError, OSError) as exc:
+            problem(f"could not turn on WaveChat's relay in {COMPANION_CONFIG}: {exc}")
+    else:
+        problem("the hub did not say which channel this server's chat goes to; an older hub?")
 
     mods = game_root / "mods"
     present = sorted(mods.glob("wavechat-*.jar")) if mods.is_dir() else []
