@@ -134,18 +134,18 @@ def main():
     installation.apply(actions)
     installation.commit()
     server.set_setting("wavechat-server", "python_bin", sys.executable)
+    # As an operator would: no W4VE chat capture (WaveChat sends the chat
+    # itself) and nothing written into the companion's config by hand.
     code, out = cli(w4ve, "--dir", str(smp), "configure", "wavechat-server", "--set", "native_chat=true",
-                    "--set", "capture_game_chat=true", "--set", "public_url=" + HUB)
+                    "--set", "public_url=" + HUB)
     if code:
         raise AssertionError("pairing smp failed: " + out)
     server = w4ve.Server(smp)
     fields = dict(server.config["services"]["wavechat-hub"])
     fields["command"] += ["--ssl-keyfile", "/qa/inputs/qa-tls.key", "--ssl-certfile", "/qa/inputs/qa-tls.crt"]
-    fields["w4ve_events"] = "chat"
-    fields["env"] = {**fields.get("env", {}), "W4VE_CAPTURE_CHANNEL": "general",
+    fields["env"] = {**fields.get("env", {}),
                      "W4VE_DATA_DIR": str(ROOT / "hub-data"), "W4VE_UPLOAD": "false", "W4VE_DM": "false"}
     server.set_service("wavechat-hub", fields, owner="wavechat-server")
-    (smp / "game/config/wavechat/wavechat-server.json").write_text(json.dumps({"native_relay": True}))
     smp_identity = json.loads((smp / "game/config/wavechat/w4ve-identity.json").read_text())
     companion = sorted((smp / "game/mods").glob("wavechat-*.jar"))
     if len(companion) != 1:
@@ -205,6 +205,11 @@ def main():
         listed_code, listed = cli(w4ve, "--dir", str(smp), "community")
         if listed_code or "2 servers in this community" not in listed:
             raise AssertionError("community list: " + listed)
+        # Both servers, as the doctor sees them: nothing about the community.
+        for folder in (smp, cmp):
+            problems, warnings = w4ve.community_health(w4ve.Server(folder))
+            if problems or warnings:
+                raise AssertionError("doctor on %s: %r %r" % (folder.name, problems, warnings))
         (ROOT / "ready.signal").write_text("network-none QA game only\n")
 
         # ----------------------------------------------- what the players saw
@@ -240,7 +245,8 @@ def main():
                   "chat_list": "passed", "unknown_server_explained": "passed",
                   "hide_until_leave": "passed", "show_again": "passed",
                   "tag_colours": actors["steps"]["colours"], "off_forever_and_list": "passed",
-                  "leave_clears_session_choice": "passed",
+                  "leave_clears_session_choice": "passed", "doctor_clean_on_both": "passed",
+                  "defaults_without_manual_config": "passed",
                   "runtime_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                   "package_sha256": hashlib.sha256((INPUTS / "wavechat-server.w4ve").read_bytes()).hexdigest(),
                   "online_auth_and_modded_clients": "not tested"}
