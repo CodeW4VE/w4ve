@@ -27,7 +27,15 @@ async function join (username, port) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, version: '1.21', username, auth: 'offline', customPackets })
   bots.add(bot)
   bot.lines = []
-  bot.on('message', message => bot.lines.push(message.toString()))
+  bot.colors = {}
+  bot.on('message', message => {
+    const text = message.toString()
+    bot.lines.push(text)
+    // The colour of the [tag], as the server drew it.
+    const parts = [message, ...(message.extra || [])]
+    const tag = parts.find(part => typeof part.text === 'string' && /^\[[^\]]+\] $/.test(part.text))
+    if (tag) bot.colors[text] = tag.color
+  })
   bot.on('error', error => finish(false, { error: String(error) }))
   bot.on('kicked', reason => finish(false, { kicked: String(reason) }))
   await once(bot, 'spawn')
@@ -59,16 +67,19 @@ async function main () {
 
   stage = 'cmp-to-smp'
   bob.chat('QA_FROM_CMP')
-  steps.cmpToSmp = await sees(alice, '[cmp] BridgeQA_B: QA_FROM_CMP', 'cmp chat on smp')
+  steps.cmpToSmp = await sees(alice, '[cmp] <BridgeQA_B> QA_FROM_CMP', 'cmp chat on smp')
+  if (alice.colors[steps.cmpToSmp] !== 'light_purple') throw new Error('cmp tag colour: ' + alice.colors[steps.cmpToSmp])
 
   stage = 'smp-to-cmp'
   alice.chat('QA_FROM_SMP')
-  steps.smpToCmp = await sees(bob, '[smp] BridgeQA_A: QA_FROM_SMP', 'smp chat on cmp')
+  steps.smpToCmp = await sees(bob, '[smp] <BridgeQA_A> QA_FROM_SMP', 'smp chat on cmp')
+  if (bob.colors[steps.smpToCmp] !== 'aqua') throw new Error('smp tag colour: ' + bob.colors[steps.smpToCmp])
+  steps.colours = 'passed'
 
   stage = 'no-echo'
   await sleep(3000)
-  if (bob.lines.some(text => text.includes('[cmp] BridgeQA_B: QA_FROM_CMP'))) throw new Error('cmp got its own chat back')
-  if (alice.lines.some(text => text.includes('[smp] BridgeQA_A: QA_FROM_SMP'))) throw new Error('smp got its own chat back')
+  if (bob.lines.some(text => text.includes('[cmp] <BridgeQA_B> QA_FROM_CMP'))) throw new Error('cmp got its own chat back')
+  if (alice.lines.some(text => text.includes('[smp] <BridgeQA_A> QA_FROM_SMP'))) throw new Error('smp got its own chat back')
   steps.noEcho = 'passed'
 
   stage = 'list'
@@ -92,7 +103,21 @@ async function main () {
   bob.chat('/chat smp on')
   steps.show = await sees(bob, "You see smp's chat here again.", 'show confirmation')
   alice.chat('QA_SHOWN_AGAIN')
-  steps.shownAgain = await sees(bob, '[smp] BridgeQA_A: QA_SHOWN_AGAIN', 'chat after showing again')
+  steps.shownAgain = await sees(bob, '[smp] <BridgeQA_A> QA_SHOWN_AGAIN', 'chat after showing again')
+
+  stage = 'off-forever'
+  // The words MineWave players already use with !!chat.
+  await sleep(1100)
+  bob.chat('/chat smp off forever')
+  steps.forever = await sees(bob, /You will not see smp's chat here, also next time\./, 'off forever')
+  await sleep(1100)
+  bob.chat('/chat list')
+  steps.listForever = await sees(bob, /smp\s+hidden for good/, '/chat list after forever')
+  alice.chat('QA_FOREVER_HIDDEN')
+  await neverSees(bob, 'QA_FOREVER_HIDDEN', 6)
+  await sleep(1100)
+  bob.chat('/chat smp on')
+  await sees(bob, /You see smp's chat here again\./, 'show after forever')
 
   stage = 'hide-then-leave'
   await sleep(1100)
