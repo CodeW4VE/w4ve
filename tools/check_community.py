@@ -31,7 +31,28 @@ import zipfile
 
 ROOT = Path("/qa/work")
 INPUTS = Path("/qa/inputs")
-HUB = "https://localhost:8792"
+# With QA_PROXY=nginx the hub speaks plain HTTP on 8792 and a real nginx,
+# configured only by what `w4ve http nginx` writes, is the public side on 8443:
+# a route the package forgot to publish is a 404 here, as it would be live.
+PROXY = os.environ.get("QA_PROXY", "")
+HUB = "https://localhost:8443" if PROXY == "nginx" else "https://localhost:8792"
+NGINX_CONF = """worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+events {}
+http {
+    access_log off;
+    client_body_temp_path /tmp/body; proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/fastcgi; uwsgi_temp_path /tmp/uwsgi; scgi_temp_path /tmp/scgi;
+    types { application/json json; application/java-archive jar; image/png png; }
+    server {
+        listen 127.0.0.1:8443 ssl;
+        ssl_certificate /qa/inputs/qa-tls.crt;
+        ssl_certificate_key /qa/inputs/qa-tls.key;
+        include /qa/work/w4ve-http.conf;
+    }
+}
+"""
 
 
 def wait_for(check, processes, seconds=60, what="condition"):
@@ -142,7 +163,8 @@ def main():
         raise AssertionError("pairing smp failed: " + out)
     server = w4ve.Server(smp)
     fields = dict(server.config["services"]["wavechat-hub"])
-    fields["command"] += ["--ssl-keyfile", "/qa/inputs/qa-tls.key", "--ssl-certfile", "/qa/inputs/qa-tls.crt"]
+    if PROXY != "nginx":
+        fields["command"] += ["--ssl-keyfile", "/qa/inputs/qa-tls.key", "--ssl-certfile", "/qa/inputs/qa-tls.crt"]
     fields["env"] = {**fields.get("env", {}),
                      "W4VE_DATA_DIR": str(ROOT / "hub-data"), "W4VE_UPLOAD": "false", "W4VE_DM": "false"}
     server.set_service("wavechat-hub", fields, owner="wavechat-server")
@@ -150,6 +172,14 @@ def main():
     companion = sorted((smp / "game/mods").glob("wavechat-*.jar"))
     if len(companion) != 1:
         raise AssertionError("the package did not install exactly one companion jar")
+
+    if PROXY == "nginx":
+        # Exactly what an operator pastes: nothing added by hand.
+        code, out = cli(w4ve, "--dir", str(smp), "http", "nginx", "--out", str(ROOT / "w4ve-http.conf"))
+        if code:
+            raise AssertionError("w4ve http nginx failed: " + out)
+        (ROOT / "nginx.conf").write_text(NGINX_CONF)
+        (ROOT / "nginx.signal").write_text("start nginx\n")
 
     processes = []
     logs = []
@@ -160,8 +190,9 @@ def main():
         context = ssl.create_default_context(cafile=str(INPUTS / "qa-tls.crt"))
 
         def hub_ready():
-            with urllib.request.urlopen(HUB + "/ready", timeout=2, context=context) as response:
-                return response.status == 200 and json.load(response).get("ok") is True
+            # /hello is public on both sides; /ready is for this machine only.
+            with urllib.request.urlopen(HUB + "/hello", timeout=2, context=context) as response:
+                return response.status == 200 and json.load(response).get("capabilities", {}).get("native_chat") is True
         done = re.compile(r"Done \([0-9.]+s\)!")
         wait_for(lambda: done.search((smp / "game/logs/latest.log").read_text(errors="replace")), processes, 180, "smp to start")
         wait_for(hub_ready, processes, 90, "the hub")
@@ -247,6 +278,7 @@ def main():
                   "join_and_leave_lines": actors["steps"]["joinLine"] + " / " + actors["steps"]["leaveLine"],
                   "defaults_without_manual_config": "passed",
                   "jar_downloaded_from_the_hub": "passed",
+                  "public_side": "nginx from w4ve http" if PROXY == "nginx" else "hub TLS directly",
                   "runtime_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                   "package_sha256": hashlib.sha256((INPUTS / "wavechat-server.w4ve").read_bytes()).hexdigest(),
                   "online_auth_and_modded_clients": "not tested"}
