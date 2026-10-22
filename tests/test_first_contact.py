@@ -206,6 +206,45 @@ class TheFirstScreen(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
 
 
+class ForScripts(unittest.TestCase):
+    """`--json` is a contract: one document on stdout and nothing else."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="w4ve-json-"))
+        (self.root / "fabric-server-launch.jar").write_bytes(b"")
+        quiet(w4ve.cmd_init, init_args(self.root, mc="1.21"), None)
+        self.index = self.root.parent / f"{self.root.name}-index.json"
+        self.index.write_text(json.dumps({"schema": 1, "pieces": {}, "profiles": {}}))
+
+    def document(self, *argv):
+        code, out = quiet(w4ve.main, ["--index", str(self.index), "--dir",
+                                      str(self.root), *argv, "--json"])
+        return code, json.loads(out)
+
+    def test_doctor_says_healthy_in_the_manifestos_words(self):
+        code, doc = self.document("doctor")
+        self.assertEqual(doc["schema"], "w4ve.doctor/1")
+        self.assertIn(doc["health"], ("healthy", "attention"))
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["problems"], [])
+
+    def test_a_problem_is_action_required_and_exits_one(self):
+        (self.root / "w4ve.toml").write_text(
+            (self.root / "w4ve.toml").read_text() + 'ghost = "1.0.0"\n')
+        code, doc = self.document("doctor")
+        self.assertEqual(code, 1)
+        self.assertEqual(doc["health"], "action_required")
+        self.assertTrue(any("ghost" in p for p in doc["problems"]))
+
+    def test_status_is_one_document_with_its_schema(self):
+        code, doc = self.document("status")
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["schema"], "w4ve.status/1")
+        self.assertEqual(doc["minecraft"], "1.21")
+        self.assertEqual(doc["pieces"], [])
+        self.assertIn("guardian", doc)
+
+
 class SelfUpdate(unittest.TestCase):
 
     def release(self, tag, assets=()):

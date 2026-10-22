@@ -2019,8 +2019,48 @@ def restart_with_guardian(server, client, args):
     return 0
 
 
+def emit_json(kind, data):
+    """One JSON document on stdout, with a schema a script can check.
+
+    The schema name changes when a field changes meaning, never silently:
+    a script written against w4ve.status/1 keeps working until it says /2.
+    """
+    say(json.dumps({"schema": f"w4ve.{kind}/1", "w4ve": VERSION, **data}, indent=2))
+
+
+def status_json(server, index):
+    rt = runtime_module()
+    live, processes, plugins = None, [], None
+    if rt is not None:
+        client = rt.Client(server.root)
+        live = client.call({"cmd": "status"}) if client.connected() else None
+        state = live if live and live.get("ok") else client.offline_status()
+        processes = (state or {}).get("processes") or []
+        plugins = (live or {}).get("plugins")
+    pieces = []
+    for pid in sorted(server.state["pieces"]):
+        entry = server.state["pieces"][pid]
+        piece = index["pieces"].get(pid, {})
+        latest = newest_for(piece, server) if piece else None
+        pieces.append({"id": pid, "version": entry["version"],
+                       "latest": latest,
+                       "update_available": bool(latest and newer(latest, entry["version"])),
+                       "pending_restart": bool(entry.get("pending_restart")),
+                       "configured": not missing_settings(server, pid)})
+    config = server.config.get("server", {})
+    emit_json("status", {
+        "server": server.root.name, "root": str(server.root),
+        "kind": config.get("kind", "server"), "minecraft": server.mc,
+        "java": server.java or None, "guardian": bool(live and live.get("ok")),
+        "processes": processes, "plugins": plugins, "pieces": pieces,
+        "pending_restart": list(server.pending)})
+    return 0
+
+
 def cmd_status(args, index):
     server = need_server(args)
+    if getattr(args, "json", False):
+        return status_json(server, index)
     config = server.config.get("server", {})
     say(f"{Out.bold(server.root.name)}  "
         f"{config.get('kind', 'server')}  Minecraft {server.mc or '?'}  "
@@ -2288,6 +2328,13 @@ def cmd_doctor(args, index):
         except (OSError, ValueError, KeyError, ImportError, subprocess.SubprocessError):
             problems.append('Fabric source dependency preflight failed; review `w4ve source prepare --dry-run` before restarting')
 
+    if getattr(args, "json", False):
+        # The manifesto's words for it, the same ones every surface uses.
+        health = ("action_required" if problems
+                  else "attention" if warnings else "healthy")
+        emit_json("doctor", {"server": server.root.name, "health": health,
+                             "problems": problems, "warnings": warnings})
+        return 1 if problems else 0
     for line in problems:
         say(f"{Out.bad('problem')}  {line}")
     for line in warnings:
@@ -4126,6 +4173,363 @@ def guess_interpreter(root):
     return None
 
 
+# ------------------------------------------------------------------- backups
+#
+# Two different things, and the manifesto is explicit about not mixing them.
+# The configuration of a server (w4ve.toml, its state and secrets, MCDR's and
+# the game's config files) is W4VE's to keep: small, exact, and restorable with
+# a plan. The world is not: a consistent copy of a live world needs a mature
+# engine, and PrimeBackup or QuickBackupM already is one, so W4VE asks the one
+# this server runs instead of writing a worse one. A backup is not valid because
+# its file exists: every snapshot carries the hash of every file in it, and
+# `verify` checks them.
+
+BACKUP_KEEP = 20
+BACKUP_FILE_LIMIT = 32 * 1024 * 1024
+CONFIG_FILES = ("server.properties", "whitelist.json", "ops.json",
+                "banned-players.json", "banned-ips.json", "eula.txt")
+NEVER_IN_A_SNAPSHOT = {"__pycache__", ".venv", "venv", "run", "backups", "migration"}
+
+
+def backups_dir(root):
+    return Path(root) / "w4ve" / "backups"
+
+
+def config_paths(server):
+    """Every file a config snapshot holds, relative to the server root."""
+    root = server.root
+    game = (root / server.game_dir).resolve()
+    picked = []
+
+    def take(path):
+        if path.is_file() and not path.is_symlink():
+            picked.append(path)
+
+    def take_tree(folder):
+        if not folder.is_dir():
+            return
+        for path in sorted(folder.rglob("*")):
+            parts = set(path.relative_to(folder).parts)
+            if parts & NEVER_IN_A_SNAPSHOT:
+                continue
+            take(path)
+
+    for name in ("w4ve.toml", "config.yml", "permission.yml"):
+        take(root / name)
+    for name in ("state.json", "secrets.json", "api-tokens.json", "migration.json"):
+        take(root / "w4ve" / name)
+    take_tree(root / "w4ve" / "identity")
+    take_tree(root / "config")
+    for name in CONFIG_FILES:
+        take(game / name)
+    if game != root.resolve():
+        take_tree(game / "config")
+    seen, out = set(), []
+    for path in picked:
+        relative = path.resolve().relative_to(root.resolve()).as_posix()
+        if relative not in seen:
+            seen.add(relative)
+            out.append(relative)
+    return out
+
+
+def read_backup(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def list_backups(root):
+    folder = backups_dir(root)
+    found = [read_backup(p) for p in sorted(folder.glob("config-*.json"))] \
+        if folder.is_dir() else []
+    return [b for b in found if b]
+
+
+def write_backup_record(root, record):
+    path = backups_dir(root) / f"{record['id']}.json"
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def take_config_snapshot(server, note_text="", kind="manual"):
+    """Write one config snapshot and its record. Returns the record."""
+    import tarfile
+    root = server.root
+    folder = backups_dir(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chmod(folder, 0o700)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    ident = f"config-{stamp}"
+    n = 1
+    while (folder / f"{ident}.tar.gz").exists():
+        n += 1
+        ident = f"config-{stamp}-{n}"
+    files, skipped = {}, []
+    archive = folder / f"{ident}.tar.gz"
+    temporary = folder / f".{ident}.tar.gz.part"
+    # 600 from the first byte: it has the secrets in it.
+    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "wb") as raw, \
+            tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        for relative in config_paths(server):
+            path = root / relative
+            try:
+                if path.stat().st_size > BACKUP_FILE_LIMIT:
+                    skipped.append(f"{relative} (larger than 32 MB)")
+                    continue
+                data = path.read_bytes()
+            except OSError as err:
+                skipped.append(f"{relative} ({err.strerror or err})")
+                continue
+            info = tarfile.TarInfo(relative)
+            info.size = len(data)
+            info.mode = path.stat().st_mode & 0o777
+            info.mtime = int(path.stat().st_mtime)
+            tar.addfile(info, io.BytesIO(data))
+            files[relative] = hashlib.sha256(data).hexdigest()
+    os.replace(temporary, archive)
+    record = {"id": ident, "kind": kind, "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+              "note": note_text, "archive": archive.name,
+              "archive_sha256": sha256_of(archive), "files": files,
+              "skipped": skipped, "verified": None}
+    write_backup_record(root, record)
+    prune_backups(root)
+    return record
+
+
+def prune_backups(root):
+    """Keep the newest BACKUP_KEEP snapshots. A pre-restore one is never pruned
+    while it is among the newest, because it is how a restore is undone."""
+    records = sorted(list_backups(root), key=lambda r: r["created"])
+    for record in records[:-BACKUP_KEEP]:
+        for name in (record["archive"], f"{record['id']}.json"):
+            (backups_dir(root) / name).unlink(missing_ok=True)
+
+
+def verify_backup(root, record):
+    """(ok, problems): the archive matches its hash and every file its own."""
+    import tarfile
+    archive = backups_dir(root) / record["archive"]
+    if not archive.is_file():
+        return False, ["the archive is gone"]
+    if sha256_of(archive) != record["archive_sha256"]:
+        return False, ["the archive changed since it was written"]
+    problems, seen = [], set()
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            for member in tar.getmembers():
+                expected = record["files"].get(member.name)
+                if expected is None or not member.isfile():
+                    problems.append(f"{member.name} is not in the record")
+                    continue
+                data = tar.extractfile(member).read()
+                if hashlib.sha256(data).hexdigest() != expected:
+                    problems.append(f"{member.name} does not match its hash")
+                seen.add(member.name)
+    except (OSError, tarfile.TarError) as err:
+        return False, [f"the archive cannot be read: {err}"]
+    for name in set(record["files"]) - seen:
+        problems.append(f"{name} is missing from the archive")
+    return not problems, problems
+
+
+def world_provider(server):
+    """(name, command) of the world backup engine this server already runs."""
+    line = backup_line(server.root)
+    if line and line.startswith("!!pb"):
+        return "PrimeBackup", "!!pb make"
+    if line and line.startswith("!!qb"):
+        return "QuickBackupM", "!!qb make"
+    return None, None
+
+
+def server_running_under_guardian(server):
+    rt = runtime_module()
+    if rt is None:
+        return None, False
+    client = rt.Client(server.root)
+    if not client.connected():
+        return client, False
+    live = client.call({"cmd": "status"})
+    proc = next((p for p in (live or {}).get("processes", [])
+                 if p.get("name") == "server"), None)
+    return client, bool(proc and proc.get("state") in ("running", "starting"))
+
+
+def cmd_backup(args, index):
+    """Snapshots of this server's configuration, and its world through its own engine."""
+    server = need_server(args)
+    root = server.root
+    action = args.action or "status"
+    records = sorted(list_backups(root), key=lambda r: r["created"])
+
+    if action == "status":
+        last = records[-1] if records else None
+        verified = [r for r in records if r.get("verified")]
+        provider, _ = world_provider(server)
+        if getattr(args, "json", False):
+            emit_json("backup", {"server": root.name, "config": {
+                "count": len(records), "last": last and last["id"],
+                "last_created": last and last["created"],
+                "last_verified": verified[-1]["verified"] if verified else None},
+                "world_provider": provider})
+            return 0
+        if last:
+            say(f"config  last snapshot {last['id']}  ({len(last['files'])} files)")
+            say(f"        verified: {verified[-1]['verified'] if verified else Out.warn('never')}")
+        else:
+            say(f"config  {Out.warn('no snapshot yet')}  `w4ve backup now` takes one")
+        say(f"world   " + (f"by {provider}, which this server already runs"
+                           if provider else
+                           Out.warn("no backup plugin here: PrimeBackup is the one we use")))
+        return 0
+
+    if action == "list":
+        if not records:
+            say("no snapshots yet. `w4ve backup now` takes one")
+            return 0
+        for record in reversed(records):
+            mark = Out.ok("verified") if record.get("verified") else Out.dim("not verified")
+            say(f"  {record['id']}  {len(record['files']):>3} files  {mark}"
+                + (f"  {record['kind']}" if record["kind"] != "manual" else "")
+                + (Out.dim(f"  {record['note']}") if record.get("note") else ""))
+        return 0
+
+    if action == "now":
+        files = config_paths(server)
+        say(f"config snapshot: {len(files)} files")
+        provider, command = world_provider(server)
+        if args.world and not provider:
+            problem("no world backup engine here; install PrimeBackup "
+                    "(`w4ve install primebackup`) and it does that part")
+            return 1
+        if args.dry_run:
+            for relative in files:
+                say(Out.dim(f"  {relative}"))
+            if args.world:
+                say(f"world: ask {provider} with `{command}`")
+            say(Out.dim("dry run, nothing was written"))
+            return 0
+        record = take_config_snapshot(server, args.note or "")
+        ok, problems = verify_backup(root, record)
+        if ok:
+            record["verified"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            write_backup_record(root, record)
+        say(f"{Out.ok('ok') if ok else Out.bad('bad')}  {record['id']}"
+            + ("  verified" if ok else "  " + "; ".join(problems)))
+        for line in record["skipped"]:
+            say(Out.warn(f"  skipped {line}"))
+        if args.world:
+            client, running = server_running_under_guardian(server)
+            if not running:
+                problem(f"the world backup is {provider}'s job and it runs inside the "
+                        f"server: start it with `w4ve run`, or type `{command}` in game")
+                return 1
+            reply = client.call({"cmd": "send", "text": f"{command} w4ve {args.note or ''}".strip()},
+                                timeout=60)
+            for line in (reply or {}).get("lines") or []:
+                say(Out.dim(f"  {provider}: {line}"))
+            say(f"{Out.ok('asked')}  {provider} is making the world backup; "
+                f"it says when it is done")
+        return 0 if ok else 1
+
+    if action == "verify":
+        targets = [r for r in records if not args.id or r["id"] == args.id]
+        if not targets:
+            problem(f"no snapshot {args.id}" if args.id else "no snapshots yet")
+            return 1
+        failed = 0
+        for record in targets:
+            ok, problems = verify_backup(root, record)
+            if ok:
+                record["verified"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                if not args.dry_run:
+                    write_backup_record(root, record)
+            failed += not ok
+            say(f"  {Out.ok('ok  ') if ok else Out.bad('FAIL')}  {record['id']}"
+                + ("" if ok else "  " + "; ".join(problems[:3])))
+        return 1 if failed else 0
+
+    if action == "restore":
+        return restore_config(server, records, args)
+    problem(f"unknown backup action {action}")
+    return 2
+
+
+def restore_config(server, records, args):
+    import tarfile
+    root = server.root
+    record = next((r for r in records if r["id"] == args.id), None) if args.id else None
+    if record is None:
+        problem("say which snapshot: `w4ve backup restore <id>` (`w4ve backup list`)")
+        return 2
+    ok, problems = verify_backup(root, record)
+    if not ok:
+        problem(f"{record['id']} does not verify, so it is not restored: {problems[0]}")
+        return 1
+    _, running = server_running_under_guardian(server)
+    if running:
+        problem("stop the server first (`w4ve stop`): a running server and its "
+                "plugins write their config back on the way out")
+        return 1
+    changes, same = [], 0
+    for relative, digest in sorted(record["files"].items()):
+        current = root / relative
+        if not current.exists():
+            changes.append(("create", relative))
+        elif sha256_of(current) != digest:
+            changes.append(("replace", relative))
+        else:
+            same += 1
+    say(Out.bold(f"Restore {record['id']}"))
+    for verb, relative in changes:
+        say(f"  {verb:<8} {relative}")
+    say(Out.dim(f"  {same} already the same; files not in the snapshot are left alone"))
+    if not changes:
+        say(f"{Out.ok('ok')}  nothing to restore, it is already like that")
+        return 0
+    say(Out.dim("  what is there now is kept as a snapshot first, so this can be undone"))
+    if args.dry_run:
+        say(Out.dim("dry run, nothing was written"))
+        return 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            problem("not restoring without -y when nobody can be asked")
+            return 2
+        if not ask("Restore it?", default=False):
+            return 0
+    before = take_config_snapshot(server, f"before restoring {record['id']}", kind="pre-restore")
+    archive = backups_dir(root) / record["archive"]
+    wanted = {relative for _, relative in changes}
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar.getmembers():
+            if member.name not in wanted:
+                continue
+            target = (root / member.name).resolve()
+            # The names were written by us, and they are checked anyway: an
+            # archive is never allowed to write outside the server folder.
+            if root.resolve() not in target.parents:
+                problem(f"{member.name} points outside the server, skipped")
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = tar.extractfile(member).read()
+            temporary = target.with_name(target.name + ".w4ve-restore")
+            temporary.write_bytes(data)
+            os.chmod(temporary, member.mode & 0o777 or 0o644)
+            os.replace(temporary, target)
+    bad = [relative for relative in wanted
+           if sha256_of(root / relative) != record["files"][relative]]
+    if bad:
+        problem(f"{len(bad)} files do not match after restoring: {', '.join(bad[:3])}")
+        return 1
+    say(f"{Out.ok('ok')}  restored {len(wanted)} files from {record['id']}")
+    say(Out.dim(f"    undo: w4ve backup restore {before['id']}"))
+    return 0
+
+
 def cmd_plugins(args, index):
     """What MCDR plugins this server has, and what is wrong with them.
 
@@ -4794,8 +5198,8 @@ def report_runtime(server, rt):
 # The commands somebody needs on a normal day. `w4ve --help` shows these and
 # nothing else; the other twenty are one `w4ve help` away. A first screen with
 # thirty commands on it does not say "this is easy", it says "read the manual".
-EVERYDAY = ("init", "run", "status", "doctor", "install", "update", "remove",
-            "search", "self-update", "help")
+EVERYDAY = ("init", "run", "status", "doctor", "backup", "install", "update",
+            "remove", "search", "self-update", "help")
 COMMAND_HELP = {}
 
 GETTING_STARTED = """\
@@ -5074,8 +5478,12 @@ def build_parser():
     packing.add_argument("--out", help="where to leave the package")
 
     add("sync", cmd_sync, "leave the server as w4ve.toml says")
-    add("status", cmd_status, "versions, pending restarts and what is running")
-    add("doctor", cmd_doctor, "find what is wrong")
+    status = add("status", cmd_status, "versions, pending restarts and what is running")
+    status.add_argument("--json", action="store_true",
+                        help="one JSON document (schema w4ve.status/1), for scripts")
+    doctor = add("doctor", cmd_doctor, "find what is wrong")
+    doctor.add_argument("--json", action="store_true",
+                        help="one JSON document (schema w4ve.doctor/1), for scripts")
 
     # The runtime half. None of it needs the catalog, and that matters: a
     # server has to be startable when GitHub is down.
@@ -5135,6 +5543,19 @@ def build_parser():
     logs.add_argument("--journal", action="store_true",
                       help="the guardian journal instead of the console")
 
+    backup = add("backup", cmd_backup,
+                 "snapshots of the config, and the world through its own engine")
+    backup.add_argument("action", nargs="?",
+                        choices=["status", "now", "list", "verify", "restore"],
+                        help="status (default): what is covered. now: take one. "
+                             "list. verify [id]: check every hash. restore <id>")
+    backup.add_argument("id", nargs="?", help="which snapshot, for verify and restore")
+    backup.add_argument("--world", action="store_true",
+                        help="now: also ask the world backup engine (PrimeBackup)")
+    backup.add_argument("--note", help="now: a few words to remember it by")
+    backup.add_argument("--json", action="store_true",
+                        help="status: one JSON document (schema w4ve.backup/1)")
+
     migrate = add("migrate", cmd_migrate,
                   "move a server from MCDReforged to W4VE, and back")
     migrate.add_argument("source", choices=["mcdr"], help="where the server comes from")
@@ -5157,7 +5578,8 @@ def build_parser():
 
     for name in ("run", "start", "stop", "console", "logs", "pack", "repair",
                  "plugins", "configure", "http", "storage", "dev", "api", "exec-service",
-                 "prepare", "source", "permissions", "self-update", "help", "migrate"):
+                 "prepare", "source", "permissions", "self-update", "help", "migrate",
+                 "backup"):
         subparsers.choices[name].set_defaults(needs_index=False)
 
     # --help lists them in the order somebody meets them, not the order the

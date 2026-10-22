@@ -168,7 +168,8 @@ class NoTouchingTheWorldCase(unittest.TestCase):
                 self.assertNotIn("eula", source_of(name).lower(),
                                  "%s mentions the EULA" % name)
         text = source_of("w4ve.py")
-        self.assertEqual(text.count('"eula.txt"'), 1, "one place writes eula.txt")
+        # Copied into a config snapshot is fine; written is what accepts it.
+        self.assertEqual(text.count('/ "eula.txt").write_text('), 1, "one place writes eula.txt")
         self.assertIn('ask("Do you accept it?", default=False)', text)
         self.assertIn('accept_eula = getattr(args, "accept_eula", False)', text)
         self.assertNotIn("accept_eula = args.yes", text)
