@@ -61,6 +61,26 @@ def discord_key(value):
     return value
 
 
+# Minecraft's own colour names. The order is MineWave's (smp aqua, cmp light
+# purple, cmp2 red, mirror yellow), so a community that never picks one gets
+# the look players already know, one colour per server.
+SERVER_COLORS = ("aqua", "light_purple", "red", "yellow", "green", "gold", "blue",
+                 "dark_aqua", "dark_purple", "dark_green", "dark_red", "white")
+
+
+def server_color(value):
+    if value not in SERVER_COLORS:
+        raise ValueError("a server colour is one of: " + ", ".join(SERVER_COLORS))
+    return value
+
+
+def server_label(value):
+    """What the [tag] in front of a line says; shorter than the name if wanted."""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,11}", value):
+        raise ValueError("a server label is 1-12 letters, digits, - or _")
+    return value
+
+
 def server_name(value):
     """What players call a server in a command: `/chat cmp off`."""
     if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,23}", value):
@@ -152,6 +172,9 @@ class Authority:
                     community TEXT NOT NULL,code TEXT PRIMARY KEY,audience TEXT NOT NULL,
                     resources TEXT NOT NULL,name TEXT NOT NULL,expires INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS identity_invite_failures (at INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS identity_instance_styles (
+                    community TEXT NOT NULL,instance TEXT NOT NULL,color TEXT,label TEXT,
+                    PRIMARY KEY(community,instance));
             """)
             db.execute("BEGIN IMMEDIATE")
             if "connection" not in {row[1] for row in db.execute("PRAGMA table_info(identity_sessions)")}:
@@ -869,12 +892,42 @@ class Authority:
     def community_servers(self, community):
         with self._db() as db:
             self._known_community(db, community)
-            rows = db.execute("""SELECT i.instance,i.enabled,n.name FROM identity_instances i
+            rows = db.execute("""SELECT i.instance,i.enabled,n.name,s.color,s.label FROM identity_instances i
                 LEFT JOIN identity_instance_names n ON n.community=i.community AND n.instance=i.instance
-                WHERE i.community=? ORDER BY n.name IS NULL, n.name, i.instance""", (community,)).fetchall()
-            return {"community": community, "servers": [
-                {"instance": row["instance"], "name": row["name"] or row["instance"],
-                 "enabled": bool(row["enabled"])} for row in rows]}
+                LEFT JOIN identity_instance_styles s ON s.community=i.community AND s.instance=i.instance
+                WHERE i.community=? ORDER BY i.rowid""", (community,)).fetchall()
+            # Default colours follow the order servers joined in, and skip the
+            # ones somebody already chose, so two servers never look alike
+            # until somebody decides they should.
+            chosen = {row["color"] for row in rows if row["color"]}
+            free = iter([color for color in SERVER_COLORS if color not in chosen] + list(SERVER_COLORS) * 4)
+            servers = []
+            for row in rows:
+                name = row["name"] or row["instance"]
+                servers.append({"instance": row["instance"], "name": name, "enabled": bool(row["enabled"]),
+                                "color": row["color"] or next(free), "label": row["label"] or name})
+            servers.sort(key=lambda server: (server["name"] == server["instance"], server["name"], server["instance"]))
+            return {"community": community, "servers": servers}
+
+    def style_instance(self, community, instance, color=None, label=None):
+        """The colour and [label] other servers show in front of its lines."""
+        key(community)
+        key(instance)
+        if color is not None:
+            server_color(color)
+        if label is not None:
+            server_label(label)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM identity_instances WHERE community=? AND instance=?",
+                          (community, instance)).fetchone() is None:
+                raise IdentityDenied("instance unavailable")
+            db.execute("""INSERT INTO identity_instance_styles VALUES (?,?,?,?)
+                ON CONFLICT(community,instance) DO UPDATE SET
+                color=COALESCE(excluded.color,color), label=COALESCE(excluded.label,label)""",
+                       (community, instance, color, label))
+            self._changed(db, community)
+        return {"community": community, "instance": instance, "color": color, "label": label}
 
     def invite_server(self, owner, name):
         """A one-time code to add another server to the community of `owner`."""

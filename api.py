@@ -99,6 +99,7 @@ ROUTES = {
     # behalf, and the invite code is that server's only authorization.
     ("POST", "/v1/identity/invite-server"): "admin",
     ("POST", "/v1/identity/name-server"): "admin",
+    ("POST", "/v1/identity/style-server"): "admin",
     ("POST", "/v1/identity/servers"): "identity",
     ("POST", "/v1/identity/join-server"): "identity",
     ("POST", "/v1/game/source/status"): "game-source",
@@ -932,6 +933,11 @@ class Api:
                 if set(body) != {"community", "instance", "name"}:
                     raise ValueError("invalid server name fields")
                 result = authority.name_instance(body["community"], body["instance"], body["name"])
+            elif path == "/v1/identity/style-server":
+                if not {"community", "instance"} <= set(body) <= {"community", "instance", "color", "label"}:
+                    raise ValueError("invalid server style fields")
+                result = authority.style_instance(body["community"], body["instance"],
+                                                  body.get("color"), body.get("label"))
             elif path == "/v1/identity/servers":
                 if set(body) != {"community"}:
                     raise ValueError("invalid server listing")

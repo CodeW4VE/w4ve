@@ -288,6 +288,14 @@ class W4VE:
         return self.call("POST", "/v1/identity/name-server",
                          {"community": community, "instance": instance, "name": name})
 
+    def identity_style_server(self, community, instance, color=None, label=None):
+        body = {"community": community, "instance": instance}
+        if color is not None:
+            body["color"] = color
+        if label is not None:
+            body["label"] = label
+        return self.call("POST", "/v1/identity/style-server", body)
+
     def identity_servers(self, community):
         return self.call("POST", "/v1/identity/servers", {"community": community})
 
