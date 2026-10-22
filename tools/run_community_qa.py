@@ -16,7 +16,7 @@ BASE = Path('/opt/w4ve-portability-qa-20261013')
 ROOT = BASE / 'community-qa-20261022/e2e'
 LIVE = BASE / 'bridge-hub-live-20261016'
 RUNS = tuple('community-' + letter for letter in 'abcdefghijklmnopqrstuvwxyz')
-INPUTS = ('install.py', 'w4ve-0.5.0.tar.gz', 'wavechat-server.w4ve', 'game.zip', 'fabric-api.jar',
+INPUTS = ('install.py', 'w4ve-0.6.0.tar.gz', 'wavechat-server.w4ve', 'game.zip', 'fabric-api.jar',
           'bridge.jar', 'check_community.py', 'community_actors.cjs', 'qa-tls.key', 'qa-tls.crt',
           'qa-trust.p12')
 
