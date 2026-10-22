@@ -89,7 +89,7 @@ class AnInviteAndAJoin(unittest.TestCase):
         identity = {"schema": 1, "owner": "wavechat-server", "audience": "wavechat",
                     "community": joined["community"], "instance": joined["instance"],
                     "secret": joined["secret"], "public_url": HUB}
-        return Response(json.dumps({"name": joined["name"], "identity": identity,
+        return Response(json.dumps({"name": joined["name"], "identity": identity, "channel": "general",
                                     "companion": HUB + "/dl/latest.json"}).encode())
 
     def join(self, code, hub=HUB, manifest=None):
@@ -139,6 +139,27 @@ class AnInviteAndAJoin(unittest.TestCase):
         url, destination, hashes = download.call_args[0]
         self.assertEqual(destination, self.new_root / "server/mods/wavechat-4.9.0+1.21.jar")
         self.assertEqual(hashes, {"sha256": DIGEST})
+
+    def test_joining_turns_on_receiving_and_publishing(self):
+        code, out, _ = self.join(self.invite()[0])
+        self.assertEqual(code, 0, out)
+        settings = (self.new_root / "server" / w4ve.COMPANION_CONFIG).read_text()
+        parsed = json.loads("\n".join(line for line in settings.splitlines() if not line.strip().startswith("//")))
+        self.assertEqual(parsed, {"native_relay": True, "native_capture_channel": "general"})
+        self.assertIn("#general", out)
+
+    def test_an_edited_companion_config_keeps_everything_else(self):
+        path = self.new_root / "server" / w4ve.COMPANION_CONFIG
+        path.parent.mkdir(parents=True)
+        path.write_text('{\n  // mine, do not lose\n  "hub": "https://x.test",\n'
+                        '  "native_relay": false,\n  "check_replies": true\n}\n')
+        self.join(self.invite()[0])
+        settings = path.read_text()
+        self.assertIn("// mine, do not lose", settings)
+        self.assertIn('"native_relay": true', settings)
+        self.assertIn('"native_capture_channel": "general"', settings)
+        self.assertIn('"check_replies": true', settings)
+        self.assertNotIn('"native_relay": false', settings)
 
     def test_a_bare_hub_address_means_https(self):
         code, out, _ = self.join(self.invite()[0], hub="chat.example.test/")
