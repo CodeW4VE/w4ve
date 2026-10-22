@@ -126,8 +126,10 @@ def invite_url(application_id):
     total = 0
     for value in BRIDGE_PERMISSIONS.values():
         total |= value
-    return ("https://discord.com/oauth2/authorize?client_id=%s&scope=bot"
-            "&permissions=%d" % (application_id, total))
+    # applications.commands as well as bot: /link and /unlink are slash
+    # commands, and a bot invited without it cannot publish them.
+    return ("https://discord.com/oauth2/authorize?client_id=%s"
+            "&scope=bot%%20applications.commands&permissions=%d" % (application_id, total))
 
 
 # --------------------------------------------------------------- the registry
@@ -147,7 +149,13 @@ def options_for(what, token, context=None):
     if what in ("discord.channel", "discord.role"):
         guild = context.get("discord_guild") or context.get("guild_id")
         if not guild:
-            raise DiscoveryError("the Discord server has to be chosen first")
+            # A bot in exactly one Discord server is the common case, and
+            # asking which one would be asking for something we know.
+            guilds = discord_guilds(token)
+            if len(guilds) != 1:
+                raise DiscoveryError("the bot is in %d Discord servers: choose one first "
+                                     "(`discord_guild`)" % len(guilds))
+            guild = guilds[0][0]
         if what == "discord.channel":
             return discord_channels(token, guild)
         return discord_roles(token, guild)
