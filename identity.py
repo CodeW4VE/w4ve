@@ -31,6 +31,39 @@ class IdentityConflict(Exception):
     pass
 
 
+class IdentityThrottled(IdentityDenied):
+    pass
+
+
+# Six characters a person can read off one screen and type into another:
+# no 0/O, no 1/I/L, and the dash in the middle is only for reading.
+LINK_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+LINK_SIDES = ("minecraft", "discord")
+
+
+def link_code(value):
+    """The six characters of a code, whatever way somebody typed it."""
+    if not isinstance(value, str) or len(value) > 32:
+        raise ValueError("invalid link code")
+    code = re.sub(r"[\s-]", "", value).upper()
+    if len(code) != 6 or any(char not in LINK_ALPHABET for char in code):
+        raise ValueError("invalid link code")
+    return code
+
+
+def discord_key(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,20}", value):
+        raise ValueError("invalid discord account")
+    return value
+
+
+def account_name(value, maximum=64):
+    if (not isinstance(value, str) or not 1 <= len(value.strip()) <= maximum
+            or any(unicodedata.category(char).startswith("C") for char in value)):
+        raise ValueError("invalid account name")
+    return value.strip()
+
+
 def key(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", value):
         raise ValueError("invalid identity key")
@@ -92,6 +125,15 @@ class Authority:
                 CREATE TABLE IF NOT EXISTS identity_instance_resources (
                     community TEXT NOT NULL,instance TEXT NOT NULL,audience TEXT NOT NULL,resource TEXT NOT NULL,
                     PRIMARY KEY(community,instance,audience,resource));
+                CREATE TABLE IF NOT EXISTS identity_links (
+                    community TEXT NOT NULL,subject TEXT NOT NULL,minecraft_name TEXT NOT NULL,
+                    discord_id TEXT NOT NULL,discord_name TEXT NOT NULL,linked_at INTEGER NOT NULL,
+                    PRIMARY KEY(community,subject),UNIQUE(community,discord_id));
+                CREATE TABLE IF NOT EXISTS identity_link_codes (
+                    community TEXT NOT NULL,code TEXT NOT NULL,side TEXT NOT NULL,who TEXT NOT NULL,
+                    name TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(community,code));
+                CREATE TABLE IF NOT EXISTS identity_link_failures (
+                    community TEXT NOT NULL,who TEXT NOT NULL,at INTEGER NOT NULL);
             """)
             db.execute("BEGIN IMMEDIATE")
             if "connection" not in {row[1] for row in db.execute("PRAGMA table_info(identity_sessions)")}:
@@ -568,3 +610,188 @@ class Authority:
                            (session['community'], session['subject'], profile['display_name'], profile['bio'], profile['revision']))
             return {'community': session['community'], 'subject': session['subject'],
                     'account_name': session['name'], **profile}
+
+    # ---------------------------------------------------------- account links
+    #
+    # A Minecraft account and a Discord account belong to the same person when
+    # that person proves both in the same ten minutes: a code asked for on one
+    # side and typed on the other. The Minecraft side is proven by the paired
+    # server the player is connected to (a session); the Discord side by the
+    # service that holds the community's bot token, which is the only thing
+    # Discord tells who ran a command. No administrator is involved, and an IGN
+    # somebody typed into a profile is never one of the two halves.
+
+    LINK_CODE_LIFETIME = 600
+    LINK_ATTEMPTS = 5
+
+    def _known_community(self, db, community):
+        key(community)
+        if db.execute("SELECT 1 FROM identity_communities WHERE id=?", (community,)).fetchone() is None:
+            raise IdentityDenied("community unavailable")
+
+    def _new_link_code(self, db, community, side, who, name):
+        now = int(self.clock())
+        db.execute("DELETE FROM identity_link_codes WHERE expires<=?", (now,))
+        # One live code per account and side: asking again replaces it, so a
+        # code shown an hour ago in a chat log is worth nothing.
+        db.execute("DELETE FROM identity_link_codes WHERE community=? AND side=? AND who=?",
+                   (community, side, who))
+        for _ in range(16):
+            code = "".join(secrets.choice(LINK_ALPHABET) for _ in range(6))
+            try:
+                db.execute("INSERT INTO identity_link_codes VALUES (?,?,?,?,?,?)",
+                           (community, code, side, who, name, now + self.LINK_CODE_LIFETIME))
+            except sqlite3.IntegrityError:
+                continue
+            return {"code": code[:3] + "-" + code[3:], "expires": now + self.LINK_CODE_LIFETIME,
+                    "side": side}
+        raise IdentityConflict("no free link code")
+
+    def _redeem_link_code(self, db, community, code, side, who):
+        """The other side's code, spent; or a refusal that counts as a try."""
+        now = int(self.clock())
+        db.execute("DELETE FROM identity_link_failures WHERE at<=?", (now - self.LINK_CODE_LIFETIME,))
+        tries = db.execute("SELECT COUNT(*) FROM identity_link_failures WHERE community=? AND who=?",
+                           (community, who)).fetchone()[0]
+        if tries >= self.LINK_ATTEMPTS:
+            raise IdentityThrottled("too many link attempts")
+        try:
+            wanted = link_code(code)
+        except ValueError:
+            wanted = None
+        row = None if wanted is None else db.execute(
+            "SELECT * FROM identity_link_codes WHERE community=? AND code=? AND side=? AND expires>?",
+            (community, wanted, side, now)).fetchone()
+        if row is None:
+            db.execute("INSERT INTO identity_link_failures VALUES (?,?,?)", (community, who, now))
+            # Kept even though the request fails: a refusal that rolled back
+            # its own count would make guessing free.
+            db.commit()
+            raise IdentityDenied("link code refused")
+        db.execute("DELETE FROM identity_link_codes WHERE community=? AND code=?", (community, wanted))
+        return row
+
+    def _store_link(self, db, community, subject, minecraft_name, discord_id, discord_name):
+        if db.execute("SELECT 1 FROM identity_blocked WHERE community=? AND subject=?",
+                      (community, subject)).fetchone():
+            raise IdentityDenied("account unavailable")
+        # Whoever proves both halves now wins over an older link on either
+        # side: re-linking after changing accounts needs nobody's help.
+        db.execute("DELETE FROM identity_links WHERE community=? AND (subject=? OR discord_id=?)",
+                   (community, subject, discord_id))
+        now = int(self.clock())
+        db.execute("INSERT INTO identity_links VALUES (?,?,?,?,?,?)",
+                   (community, subject, minecraft_name, discord_id, discord_name, now))
+        db.execute("DELETE FROM identity_link_codes WHERE community=? AND who IN (?,?)",
+                   (community, subject, discord_id))
+        self._changed(db, community)
+        return {"community": community, "subject": subject, "minecraft_name": minecraft_name,
+                "discord_id": discord_id, "discord_name": discord_name, "linked_at": now}
+
+    def link_code_for_player(self, token, audience):
+        key(audience)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            session = self._session(db, token, audience)
+            return self._new_link_code(db, session["community"], "minecraft",
+                                       session["subject"], session["name"])
+
+    def link_code_for_discord(self, community, discord_id, discord_name):
+        discord_key(discord_id)
+        name = account_name(discord_name)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._known_community(db, community)
+            return self._new_link_code(db, community, "discord", discord_id, name)
+
+    def link_confirm_player(self, token, audience, code):
+        """A player in game types the code the bot gave them in Discord."""
+        key(audience)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            session = self._session(db, token, audience)
+            row = self._redeem_link_code(db, session["community"], code, "discord", session["subject"])
+            return self._store_link(db, session["community"], session["subject"], session["name"],
+                                    row["who"], row["name"])
+
+    def link_confirm_discord(self, community, code, discord_id, discord_name):
+        """Somebody in Discord types the code the game gave them."""
+        discord_key(discord_id)
+        name = account_name(discord_name)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._known_community(db, community)
+            row = self._redeem_link_code(db, community, code, "minecraft", discord_id)
+            return self._store_link(db, community, row["who"], row["name"], discord_id, name)
+
+    def _link_row(self, db, community, column, value):
+        row = db.execute(f"SELECT * FROM identity_links WHERE community=? AND {column}=?",
+                         (community, value)).fetchone()
+        return ({"linked": True, "minecraft_name": row["minecraft_name"], "subject": row["subject"],
+                 "discord_id": row["discord_id"], "discord_name": row["discord_name"],
+                 "linked_at": row["linked_at"]} if row else {"linked": False})
+
+    def link_status_player(self, token, audience):
+        key(audience)
+        with self._db() as db:
+            session = self._session(db, token, audience)
+            return {"community": session["community"],
+                    **self._link_row(db, session["community"], "subject", session["subject"])}
+
+    def link_status_discord(self, community, discord_id):
+        discord_key(discord_id)
+        with self._db() as db:
+            self._known_community(db, community)
+            return {"community": community, **self._link_row(db, community, "discord_id", discord_id)}
+
+    def unlink_player(self, token, audience):
+        key(audience)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            session = self._session(db, token, audience)
+            removed = db.execute("DELETE FROM identity_links WHERE community=? AND subject=?",
+                                 (session["community"], session["subject"])).rowcount
+            if removed:
+                self._changed(db, session["community"])
+            return {"removed": bool(removed)}
+
+    def unlink_discord(self, community, discord_id):
+        discord_key(discord_id)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._known_community(db, community)
+            removed = db.execute("DELETE FROM identity_links WHERE community=? AND discord_id=?",
+                                 (community, discord_id)).rowcount
+            if removed:
+                self._changed(db, community)
+            return {"removed": bool(removed)}
+
+    def links(self, community, subjects=(), discord_ids=()):
+        """Who is who, for a service that has to answer it many times at once.
+
+        Bounded on purpose: this is a lookup for the players in front of the
+        caller (a mention list, a permission check), not an export.
+        """
+        if (not isinstance(subjects, (list, tuple)) or not isinstance(discord_ids, (list, tuple))
+                or len(subjects) + len(discord_ids) > 500):
+            raise ValueError("invalid link lookup")
+        subjects = [key(value) for value in subjects]
+        discord_ids = [discord_key(value) for value in discord_ids]
+        with self._db() as db:
+            self._known_community(db, community)
+            rows = []
+            for column, values in (("subject", subjects), ("discord_id", discord_ids)):
+                if values:
+                    marks = ",".join("?" * len(values))
+                    rows += db.execute(
+                        f"SELECT * FROM identity_links WHERE community=? AND {column} IN ({marks})",
+                        (community, *values)).fetchall()
+            seen, out = set(), []
+            for row in rows:
+                if row["subject"] not in seen:
+                    seen.add(row["subject"])
+                    out.append({"subject": row["subject"], "minecraft_name": row["minecraft_name"],
+                                "discord_id": row["discord_id"], "discord_name": row["discord_name"],
+                                "linked_at": row["linked_at"]})
+            return {"community": community, "links": out,
+                    "policy_revision": self._revision(db, community)}

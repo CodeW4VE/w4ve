@@ -82,6 +82,18 @@ ROUTES = {
     ("POST", "/v1/identity/instance-session"): "identity",
     ("POST", "/v1/identity/instance-inspect"): "identity",
     ("POST", "/v1/identity/instance-recipients"): "identity",
+    # Account links. The Discord-side routes trust the calling service for the
+    # Discord account, because only the holder of the bot token is told who ran
+    # a command; that is why they need an identity-scoped service token.
+    ("POST", "/v1/identity/link-code"): "identity",
+    ("POST", "/v1/identity/link-confirm"): "identity",
+    ("POST", "/v1/identity/link-status"): "identity",
+    ("POST", "/v1/identity/unlink"): "identity",
+    ("POST", "/v1/identity/discord-link-code"): "identity",
+    ("POST", "/v1/identity/discord-link-confirm"): "identity",
+    ("POST", "/v1/identity/discord-link-status"): "identity",
+    ("POST", "/v1/identity/discord-unlink"): "identity",
+    ("POST", "/v1/identity/links"): "identity",
     ("POST", "/v1/game/source/status"): "game-source",
     ("POST", "/v1/game/source/append"): "game-source",
     ("POST", "/v1/game/events/poll"): "game-events",
@@ -832,7 +844,7 @@ class Api:
             return 400, {"ok": False, "error": "invalid game event query"}
 
     def _identity(self, path, body):
-        from identity import Authority, IdentityDenied, IdentityForbidden, IdentityConflict
+        from identity import Authority, IdentityDenied, IdentityForbidden, IdentityConflict, IdentityThrottled
         if not isinstance(body, dict):
             return 400, {"ok": False, "error": "identity request must be an object"}
         with self._authority_lock:
@@ -846,7 +858,7 @@ class Api:
                 result = {"service": "identity", "schema": 1, "capabilities": {
                     "player_proof": 1, "instance_sessions": 1,
                     "connection_context": 1, "resource_recipients": 1,
-                    "policy_revision": 1, "editable_profiles": 1}}
+                    "policy_revision": 1, "editable_profiles": 1, "account_links": 1}}
             elif path == "/v1/identity/instances":
                 result = authority.register_instance(body["community"], body["instance"],
                                                      body.get("secret"), body.get("enabled", True))
@@ -880,9 +892,39 @@ class Api:
                 result = authority.inspect_instance(body["session"], body["audience"])
             elif path == "/v1/identity/instance-recipients":
                 result = authority.instance_recipients(body["session"], body["audience"], body["resource"], body["operation"], body["players"])
+            elif path in ("/v1/identity/link-code", "/v1/identity/link-status", "/v1/identity/unlink"):
+                if set(body) != {"session", "audience"}:
+                    raise ValueError("invalid link fields")
+                result = {"/v1/identity/link-code": authority.link_code_for_player,
+                          "/v1/identity/link-status": authority.link_status_player,
+                          "/v1/identity/unlink": authority.unlink_player}[path](body["session"], body["audience"])
+            elif path == "/v1/identity/link-confirm":
+                if set(body) != {"session", "audience", "code"}:
+                    raise ValueError("invalid link fields")
+                result = authority.link_confirm_player(body["session"], body["audience"], body["code"])
+            elif path == "/v1/identity/discord-link-code":
+                if set(body) != {"community", "discord_id", "discord_name"}:
+                    raise ValueError("invalid link fields")
+                result = authority.link_code_for_discord(body["community"], body["discord_id"], body["discord_name"])
+            elif path == "/v1/identity/discord-link-confirm":
+                if set(body) != {"community", "code", "discord_id", "discord_name"}:
+                    raise ValueError("invalid link fields")
+                result = authority.link_confirm_discord(body["community"], body["code"],
+                                                        body["discord_id"], body["discord_name"])
+            elif path in ("/v1/identity/discord-link-status", "/v1/identity/discord-unlink"):
+                if set(body) != {"community", "discord_id"}:
+                    raise ValueError("invalid link fields")
+                result = (authority.link_status_discord if path.endswith("status")
+                          else authority.unlink_discord)(body["community"], body["discord_id"])
+            elif path == "/v1/identity/links":
+                if not set(body) <= {"community", "subjects", "discord_ids"} or "community" not in body:
+                    raise ValueError("invalid link lookup")
+                result = authority.links(body["community"], body.get("subjects", []), body.get("discord_ids", []))
             else:
                 return 404, {"ok": False, "error": "unknown identity operation"}
             return 200, {"ok": True, **result}
+        except IdentityThrottled:
+            return 429, {"ok": False, "error": "too many attempts, wait a few minutes"}
         except IdentityForbidden:
             return 403, {"ok": False, "error": "identity operation not granted"}
         except IdentityConflict:
