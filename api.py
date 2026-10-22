@@ -851,7 +851,7 @@ class Api:
             return 400, {"ok": False, "error": "invalid game event query"}
 
     def _identity(self, path, body):
-        from identity import Authority, IdentityDenied, IdentityForbidden, IdentityConflict, IdentityThrottled
+        from identity import Authority, IdentityDenied, IdentityForbidden, IdentityConflict, IdentityThrottled, NameTaken
         if not isinstance(body, dict):
             return 400, {"ok": False, "error": "identity request must be an object"}
         with self._authority_lock:
@@ -951,6 +951,8 @@ class Api:
             return 429, {"ok": False, "error": "too many attempts, wait a few minutes"}
         except IdentityForbidden:
             return 403, {"ok": False, "error": "identity operation not granted"}
+        except NameTaken as taken:
+            return 409, {"ok": False, "error": str(taken)}
         except IdentityConflict:
             return 409, {"ok": False, "error": "identity revision changed"}
         except IdentityDenied:
