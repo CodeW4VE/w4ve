@@ -767,8 +767,12 @@ class Authority:
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             session = self._session(db, token, audience)
+            old = db.execute("SELECT discord_id FROM identity_links WHERE community=? AND subject=?",
+                             (session["community"], session["subject"])).fetchone()
             removed = db.execute("DELETE FROM identity_links WHERE community=? AND subject=?",
                                  (session["community"], session["subject"])).rowcount
+            self._cancel_link_codes(db, session["community"], session["subject"],
+                                    old["discord_id"] if old else None)
             if removed:
                 self._changed(db, session["community"])
             return {"removed": bool(removed)}
@@ -778,11 +782,29 @@ class Authority:
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             self._known_community(db, community)
+            old = db.execute("SELECT subject FROM identity_links WHERE community=? AND discord_id=?",
+                             (community, discord_id)).fetchone()
             removed = db.execute("DELETE FROM identity_links WHERE community=? AND discord_id=?",
                                  (community, discord_id)).rowcount
+            self._cancel_link_codes(db, community, old["subject"] if old else None, discord_id)
             if removed:
                 self._changed(db, community)
             return {"removed": bool(removed)}
+
+    @staticmethod
+    def _cancel_link_codes(db, community, subject, discord_id):
+        """Unlinking is a decision: no code still in flight may undo it.
+
+        Both halves go, the one who unlinked and the account they were tied
+        to, because either code could tie them again without the owner of
+        the other side doing anything.
+        """
+        if subject:
+            db.execute("DELETE FROM identity_link_codes WHERE community=? AND side='minecraft' AND who=?",
+                       (community, subject))
+        if discord_id:
+            db.execute("DELETE FROM identity_link_codes WHERE community=? AND side='discord' AND who=?",
+                       (community, discord_id))
 
     def links(self, community, subjects=(), discord_ids=()):
         """Who is who, for a service that has to answer it many times at once.

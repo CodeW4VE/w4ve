@@ -52,6 +52,26 @@ class LinkTests(unittest.TestCase):
         self.assertTrue(status["linked"])
         self.assertEqual(status["discord_id"], "123456789012345678")
 
+    def test_unlinking_cancels_codes_still_in_flight(self):
+        # Found by review: a code asked for before /unlink could tie the
+        # accounts again afterwards, from either side.
+        first = self.game_code()
+        self.authority.link_confirm_discord("alpha", first, "123", "alice_dc")
+        pending_game = self.game_code()
+        pending_discord = self.authority.link_code_for_discord("alpha", "123", "alice_dc")["code"]
+        self.authority.unlink_player(self.session(), "wavechat")
+        with self.assertRaises(IdentityDenied):
+            self.authority.link_confirm_discord("alpha", pending_game, "999", "someone_else")
+        with self.assertRaises(IdentityDenied):
+            self.authority.link_confirm_player(self.session(), "wavechat", pending_discord)
+
+    def test_unlinking_from_discord_cancels_the_game_side_too(self):
+        self.authority.link_confirm_discord("alpha", self.game_code(), "123", "alice_dc")
+        pending_game = self.game_code()
+        self.authority.unlink_discord("alpha", "123")
+        with self.assertRaises(IdentityDenied):
+            self.authority.link_confirm_discord("alpha", pending_game, "123", "alice_dc")
+
     def test_a_code_from_discord_typed_in_the_game_links_both(self):
         code = self.authority.link_code_for_discord("alpha", "123", "alice_dc")["code"]
         link = self.authority.link_confirm_player(self.session(), "wavechat", code)
