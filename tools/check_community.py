@@ -239,6 +239,7 @@ def main():
                   "smp_to_cmp_labeled": actors["steps"]["smpToCmp"], "no_echo": "passed",
                   "chat_list": "passed", "unknown_server_explained": "passed",
                   "hide_until_leave": "passed", "show_again": "passed",
+                  "tag_colours": actors["steps"]["colours"], "off_forever_and_list": "passed",
                   "leave_clears_session_choice": "passed",
                   "runtime_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                   "package_sha256": hashlib.sha256((INPUTS / "wavechat-server.w4ve").read_bytes()).hexdigest(),
