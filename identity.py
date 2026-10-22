@@ -31,6 +31,10 @@ class IdentityConflict(Exception):
     pass
 
 
+class NameTaken(IdentityConflict):
+    """Another server of the community already answers to that name."""
+
+
 class IdentityThrottled(IdentityDenied):
     pass
 
@@ -834,7 +838,7 @@ class Authority:
             taken = db.execute("SELECT instance FROM identity_instance_names WHERE community=? AND name=?",
                                (community, name)).fetchone()
             if taken is not None and taken["instance"] != instance:
-                raise IdentityConflict("another server already has that name")
+                raise NameTaken("another server already has that name")
             db.execute("INSERT INTO identity_instance_names VALUES (?,?,?) ON CONFLICT(community,instance) "
                        "DO UPDATE SET name=excluded.name", (community, instance, name))
             self._changed(db, community)
@@ -861,7 +865,7 @@ class Authority:
                 raise IdentityDenied("this service is not paired yet")
             if db.execute("SELECT 1 FROM identity_instance_names WHERE community=? AND name=?",
                           (binding["community"], name)).fetchone():
-                raise IdentityConflict("another server already has that name")
+                raise NameTaken("another server already has that name")
             now = int(self.clock())
             db.execute("DELETE FROM identity_invites WHERE expires<=?", (now,))
             part = lambda: "".join(secrets.choice(LINK_ALPHABET) for _ in range(4))
@@ -894,7 +898,7 @@ class Authority:
             db.execute("DELETE FROM identity_invites WHERE code=?", (wanted,))
             if db.execute("SELECT 1 FROM identity_instance_names WHERE community=? AND name=?",
                           (row["community"], row["name"])).fetchone():
-                raise IdentityConflict("another server already has that name")
+                raise NameTaken("another server already has that name")
             instance, secret = "i_" + uuid.uuid4().hex, secrets.token_hex(32)
             db.execute("INSERT INTO identity_instances VALUES (?,?,?,1)", (row["community"], instance, secret))
             db.execute("INSERT INTO identity_instance_names VALUES (?,?,?)", (row["community"], instance, row["name"]))
