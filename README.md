@@ -50,7 +50,7 @@ Java is whatever your Minecraft server needs; W4VE does not install it.
 curl -fsSL https://github.com/CodeW4VE/w4ve/releases/latest/download/get.sh | sh
 ```
 
-`get.sh` asks GitHub for the newest release (`W4VE_VERSION=0.5.0` picks one),
+`get.sh` asks GitHub for the newest release (`W4VE_VERSION=0.6.0` picks one),
 checks its SHA256 and runs `install.py`, which checks every file again. It
 does not edit your shell profile: if `~/.local/bin` is not on your PATH it
 prints the line to add.
@@ -59,12 +59,12 @@ prints the line to add.
 catalog command only, do not install that file on its own):
 
 ```sh
-base=https://github.com/CodeW4VE/w4ve/releases/download/v0.5.0
-curl -LO $base/w4ve-0.5.0.tar.gz -LO $base/w4ve-0.5.0.tar.gz.sha256 -LO $base/install.py
-sha256sum -c w4ve-0.5.0.tar.gz.sha256
-python3 install.py --archive w4ve-0.5.0.tar.gz
+base=https://github.com/CodeW4VE/w4ve/releases/download/v0.6.0
+curl -LO $base/w4ve-0.6.0.tar.gz -LO $base/w4ve-0.6.0.tar.gz.sha256 -LO $base/install.py
+sha256sum -c w4ve-0.6.0.tar.gz.sha256
+python3 install.py --archive w4ve-0.6.0.tar.gz
 export PATH="$HOME/.local/bin:$PATH"       # add this to your shell profile too
-w4ve --version                             # w4ve 0.5.0
+w4ve --version                             # w4ve 0.6.0
 ```
 
 **From a checkout**, which gives the same archive:
@@ -72,8 +72,8 @@ w4ve --version                             # w4ve 0.5.0
 ```sh
 cd w4ve
 python3 tools/build_distribution.py --out build/distribution
-cd build/distribution && sha256sum -c w4ve-0.5.0.tar.gz.sha256 && cd ../..
-python3 install.py --archive build/distribution/w4ve-0.5.0.tar.gz
+cd build/distribution && sha256sum -c w4ve-0.6.0.tar.gz.sha256 && cd ../..
+python3 install.py --archive build/distribution/w4ve-0.6.0.tar.gz
 ```
 
 The build is reproducible: the same checkout gives the same archive, byte for
@@ -91,7 +91,7 @@ run against the installed copy:
 
 ```sh
 python3 tools/check_installed_distribution.py \
-    build/distribution/w4ve-0.5.0.tar.gz --tests-dir tests
+    build/distribution/w4ve-0.6.0.tar.gz --tests-dir tests
 ```
 
 It prints one JSON line with every check `passed`; `server_operations` stays
@@ -447,6 +447,24 @@ is the assertion the test is built around.
 - **The inherited process is not our child**, so there is no exit code to read
   when it dies. The journal says `exit, code unknown` rather than inventing a
   zero.
+
+## One community, several servers
+
+With WaveChat installed on one server (`w4ve install wavechat-server`), that
+server runs the community's hub. Every other server joins it with a code,
+like a Discord invite: nobody copies an ID, a secret or an address by hand.
+
+```sh
+w4ve community invite cmp       # on the hub's server: a code, good once, 30 minutes
+w4ve join https://chat.example.net W4-7K2P-9QXM   # on the new server
+w4ve community                  # who is in it, and how their lines look
+w4ve community color cmp red    # the [cmp] tag's colour; label works the same
+```
+
+`join` keeps the server's identity in a file only the server reads, takes the
+WaveChat jar for its Minecraft version from the hub (checksum verified) and
+turns on sending and receiving. `w4ve doctor` says when something stops chat
+between servers without an error anywhere.
 
 ## The local API
 
