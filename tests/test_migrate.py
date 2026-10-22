@@ -173,6 +173,11 @@ class Rollback(AnMcdrServer):
         self.assertIn("next: w4ve run", out)
 
 
+def found(plugin_id, problems=()):
+    """A plugin as MCDR's report sees it on disk."""
+    return mock.Mock(id=plugin_id, problems=list(problems))
+
+
 class Verify(AnMcdrServer):
 
     def guardian(self, status):
@@ -190,7 +195,7 @@ class Verify(AnMcdrServer):
                 "plugins": {"loaded": ["hello", "prime_backup"], "problems": []}}
         with self.guardian(live), \
                 mock.patch.object(w4ve, "mcdr_module") as mcdr:
-            mcdr.return_value.report.return_value = {"plugins": [1, 2]}
+            mcdr.return_value.report.return_value = {"plugins": [found("hello"), found("prime_backup")]}
             code, out = run("verify", self.root)
         self.assertEqual(code, 0, out)
         self.assertIn("1 owner or admin", out)
@@ -210,10 +215,40 @@ class Verify(AnMcdrServer):
                 "plugins": {"loaded": ["hello"], "problems": ["prime_backup: boom"]}}
         with self.guardian(live), \
                 mock.patch.object(w4ve, "mcdr_module") as mcdr:
-            mcdr.return_value.report.return_value = {"plugins": [1, 2]}
+            mcdr.return_value.report.return_value = {"plugins": [found("hello"), found("prime_backup")]}
             code, out = run("verify", self.root)
         self.assertEqual(code, 1)
         self.assertIn("prime_backup: boom", out)
+
+    def up(self, loaded):
+        return {"ok": True, "processes": [{"name": "server", "state": "running", "ready": True}],
+                "plugins": {"loaded": loaded, "problems": []}}
+
+    def test_the_same_count_with_a_different_plugin_fails(self):
+        # Found by review: one missing and one extra added up to "2 of 2".
+        run("cutover", self.root)
+        with self.guardian(self.up(["hello", "something_else"])),                 mock.patch.object(w4ve, "mcdr_module") as mcdr:
+            mcdr.return_value.report.return_value = {"plugins": [found("hello"), found("prime_backup")]}
+            code, out = run("verify", self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("missing: prime_backup", out)
+
+    def test_a_plugin_broken_on_disk_is_not_expected(self):
+        run("cutover", self.root)
+        with self.guardian(self.up(["hello"])),                 mock.patch.object(w4ve, "mcdr_module") as mcdr:
+            mcdr.return_value.report.return_value = {
+                "plugins": [found("hello"), found("prime_backup", ["needs blake3"])]}
+            code, out = run("verify", self.root)
+        self.assertEqual(code, 0, out)
+
+    def test_a_community_without_named_staff_still_verifies(self):
+        (self.root / "permission.yml").write_text("default_level: user\nowner: []\nadmin: []\n")
+        run("cutover", self.root)
+        with self.guardian(self.up(["hello", "prime_backup"])),                 mock.patch.object(w4ve, "mcdr_module") as mcdr:
+            mcdr.return_value.report.return_value = {"plugins": [found("hello"), found("prime_backup")]}
+            code, out = run("verify", self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn("nobody named as owner or admin", out)
 
 
 if __name__ == "__main__":
