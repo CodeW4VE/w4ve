@@ -2321,6 +2321,11 @@ def cmd_doctor(args, index):
     if server.pending:
         warnings.append(f"waiting for a restart: {', '.join(server.pending)}")
 
+    # 12. being part of a community, which fails quietly when it fails
+    community_problems, community_warnings = community_health(server)
+    problems.extend(community_problems)
+    warnings.extend(community_warnings)
+
     if (server.config.get('bridge') or {}).get('enabled') is True:
         try:
             import sourceprep
@@ -4526,6 +4531,69 @@ def _style_server(authority, community, servers, args):
     say(f"{Out.ok('ok')}  {args.name}: {args.action} {args.value}")
     say(Out.dim("  the other servers pick it up within five minutes, or when they restart"))
     return 0
+
+
+def _read_lenient_json(path):
+    """WaveChat's own config allows // comments; read it the way it does."""
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines()
+             if not line.strip().startswith("//")]
+    return json.loads("\n".join(lines))
+
+
+def community_health(server, probe=None):
+    """(problems, warnings) about this server's place in its community.
+
+    Everything here is something that stops chat between servers without
+    an error anywhere: the jar is missing, chat would be captured twice, the
+    relay was switched off by hand, or the hub does not answer.
+    """
+    problems, warnings = [], []
+    game = server.root / server.game_dir
+    identity_file = game / IDENTITY_FILE
+    if not identity_file.exists():
+        return problems, warnings
+    try:
+        identity = json.loads(identity_file.read_text(encoding="utf-8"))
+        hub = str(identity.get("public_url", "")).rstrip("/")
+    except (OSError, ValueError):
+        return [f"{IDENTITY_FILE} is unreadable; this server cannot vouch for its players"], warnings
+    if os.name == "posix" and identity_file.stat().st_mode & 0o077:
+        problems.append(f"{IDENTITY_FILE} is readable by other users: chmod 600 it (it holds this server's secret)")
+    mods = game / "mods"
+    if not (mods.is_dir() and any(mods.glob("wavechat-*.jar"))):
+        problems.append("this server is in a community but has no WaveChat jar in mods/; "
+                        "its chat reaches nobody (the hub lists the jar at /dl/latest.json)")
+    settings = {}
+    companion = game / COMPANION_CONFIG
+    if companion.exists():
+        try:
+            settings = _read_lenient_json(companion)
+        except (OSError, ValueError):
+            warnings.append(f"{COMPANION_CONFIG} cannot be read; WaveChat uses its defaults")
+    if settings.get("native_relay") is False:
+        warnings.append(f"{COMPANION_CONFIG} turns the relay off: players here do not see the other servers")
+    if settings.get("native_capture_channel") == "":
+        warnings.append(f"{COMPANION_CONFIG} turns sending off: the other servers do not see this one")
+    elif server.settings_of("wavechat-server").get("capture_game_chat") is True:
+        problems.append("chat is captured twice: WaveChat already sends this server's chat, so turn "
+                        "`capture_game_chat` off (`w4ve configure wavechat-server --set capture_game_chat=false`)")
+    if hub:
+        reached = (probe or _hub_answers)(hub)
+        if reached is not True:
+            warnings.append(f"the community's hub at {hub} does not answer ({reached}); "
+                            "chat between servers waits for it")
+    return problems, warnings
+
+
+def _hub_answers(hub):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(hub + "/hello", headers={"User-Agent": USER_AGENT}),
+                                    timeout=5) as response:
+            return True if response.status == 200 else f"HTTP {response.status}"
+    except urllib.error.HTTPError as exc:
+        return f"HTTP {exc.code}"
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return str(getattr(exc, "reason", exc))
 
 
 def _companion_for(server, manifest_url):

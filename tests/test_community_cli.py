@@ -181,6 +181,34 @@ class AnInviteAndAJoin(unittest.TestCase):
         self.assertIn('"check_replies": true', settings)
         self.assertNotIn('"native_relay": false', settings)
 
+    # ------------------------------------------------------------- doctor
+
+    def health(self, root, answer=True):
+        return w4ve.community_health(w4ve.Server(root), probe=lambda hub: answer)
+
+    def test_doctor_is_quiet_about_a_healthy_joined_server(self):
+        (self.new_root / "server/mods/wavechat-4.9.0+1.21.jar").write_bytes(b"jar")
+        self.join(self.invite()[0])
+        self.assertEqual(self.health(self.new_root), ([], []))
+
+    def test_doctor_says_when_the_jar_is_missing_or_the_hub_is_silent(self):
+        self.join(self.invite()[0], manifest={})
+        problems, warnings = self.health(self.new_root, answer="connection refused")
+        self.assertTrue(any("no WaveChat jar" in line for line in problems), problems)
+        self.assertTrue(any("does not answer (connection refused)" in line for line in warnings), warnings)
+
+    def test_doctor_catches_chat_captured_twice(self):
+        (self.hub_root / "server/mods").mkdir(parents=True)
+        (self.hub_root / "server/mods/wavechat-4.9.0+1.21.jar").write_bytes(b"jar")
+        settings = (self.hub_root / "w4ve.toml").read_text().replace(
+            "native_chat = true", "native_chat = true\ncapture_game_chat = true")
+        (self.hub_root / "w4ve.toml").write_text(settings)
+        problems, _ = self.health(self.hub_root)
+        self.assertTrue(any("captured twice" in line for line in problems), problems)
+
+    def test_a_server_outside_any_community_has_nothing_to_report(self):
+        self.assertEqual(self.health(self.new_root), ([], []))
+
     def test_a_bare_hub_address_means_https(self):
         code, out, _ = self.join(self.invite()[0], hub="chat.example.test/")
         self.assertEqual(code, 0, out)
