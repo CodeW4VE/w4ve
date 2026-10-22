@@ -1,5 +1,6 @@
 """Declarative local enrollment for pieces; operator setup, never a player API."""
 import json
+import re
 import os
 from pathlib import Path, PurePosixPath
 import tempfile
@@ -63,6 +64,12 @@ def write_owned(path, payload):
             os.unlink(temporary)
 
 
+def default_server_name(root):
+    """A folder name made into something a player can type."""
+    name = re.sub(r"[^a-z0-9_-]+", "-", Path(root).name.lower()).strip("-_")[:24]
+    return name if name and name[0].isalnum() else "server"
+
+
 def configure(server, owner, spec, settings):
     spec = declaration(spec)
     if settings.get(spec["enabled_setting"]) is not True:
@@ -76,6 +83,16 @@ def configure(server, owner, spec, settings):
     issuer = contained(game_root, spec["issuer_config"])
     authority = Authority(Path(server.root) / "w4ve/identity/authority.sqlite3")
     binding = authority.provision_binding(owner, spec["audience"], spec["resources"])
+    # The first server of a community is named after its folder (`smp`), so
+    # `/chat smp off` and the [smp] label work without anybody choosing.
+    # A name somebody already chose (or that another server took) is kept.
+    named = {row["instance"]: row["name"] for row in authority.community_servers(binding["community"])["servers"]}
+    if named.get(binding["instance"], binding["instance"]) == binding["instance"]:
+        try:
+            authority.name_instance(binding["community"], binding["instance"],
+                                    default_server_name(server.root))
+        except IdentityConflict:
+            pass
     common = {"schema": 1, "owner": owner, "community": binding["community"],
               "instance": binding["instance"], "audience": spec["audience"], "public_url": public_url}
     write_owned(issuer, {**common, "secret": binding["secret"]})

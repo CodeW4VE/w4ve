@@ -94,6 +94,13 @@ ROUTES = {
     ("POST", "/v1/identity/discord-link-status"): "identity",
     ("POST", "/v1/identity/discord-unlink"): "identity",
     ("POST", "/v1/identity/links"): "identity",
+    # Community servers. Inviting and naming are the operator's; listing and
+    # spending an invite are what the hub service does on a joining server's
+    # behalf, and the invite code is that server's only authorization.
+    ("POST", "/v1/identity/invite-server"): "admin",
+    ("POST", "/v1/identity/name-server"): "admin",
+    ("POST", "/v1/identity/servers"): "identity",
+    ("POST", "/v1/identity/join-server"): "identity",
     ("POST", "/v1/game/source/status"): "game-source",
     ("POST", "/v1/game/source/append"): "game-source",
     ("POST", "/v1/game/events/poll"): "game-events",
@@ -858,7 +865,8 @@ class Api:
                 result = {"service": "identity", "schema": 1, "capabilities": {
                     "player_proof": 1, "instance_sessions": 1,
                     "connection_context": 1, "resource_recipients": 1,
-                    "policy_revision": 1, "editable_profiles": 1, "account_links": 1}}
+                    "policy_revision": 1, "editable_profiles": 1, "account_links": 1,
+                    "community_servers": 1}}
             elif path == "/v1/identity/instances":
                 result = authority.register_instance(body["community"], body["instance"],
                                                      body.get("secret"), body.get("enabled", True))
@@ -916,6 +924,22 @@ class Api:
                     raise ValueError("invalid link fields")
                 result = (authority.link_status_discord if path.endswith("status")
                           else authority.unlink_discord)(body["community"], body["discord_id"])
+            elif path == "/v1/identity/invite-server":
+                if set(body) != {"owner", "name"}:
+                    raise ValueError("invalid invite fields")
+                result = authority.invite_server(body["owner"], body["name"])
+            elif path == "/v1/identity/name-server":
+                if set(body) != {"community", "instance", "name"}:
+                    raise ValueError("invalid server name fields")
+                result = authority.name_instance(body["community"], body["instance"], body["name"])
+            elif path == "/v1/identity/servers":
+                if set(body) != {"community"}:
+                    raise ValueError("invalid server listing")
+                result = authority.community_servers(body["community"])
+            elif path == "/v1/identity/join-server":
+                if set(body) != {"code"}:
+                    raise ValueError("invalid join fields")
+                result = authority.join_server(body["code"])
             elif path == "/v1/identity/links":
                 if not set(body) <= {"community", "subjects", "discord_ids"} or "community" not in body:
                     raise ValueError("invalid link lookup")
