@@ -176,10 +176,8 @@ def main():
 
         cmp = ROOT / "cmp"
         unpack_game(cmp / "game", 25566)
-        # The jar a real operator would get from the hub's download list; the
-        # QA hub serves none (no network), so it is already in mods/ and join
-        # must leave it alone rather than doubling it.
-        shutil.copyfile(companion[0], cmp / "game/mods" / companion[0].name)
+        # Nothing copied by hand: join takes the jar from the hub's own
+        # download list, checksum and all, as it would for a real operator.
         (cmp / "w4ve.toml").write_text(
             'plugins=false\n[server]\nkind="server"\nmc="1.21"\ngame_dir="game"\nflavor="fabric"\n'
             'start=' + json.dumps(java_start()) + '\n')
@@ -187,7 +185,7 @@ def main():
         (cmp / "w4ve/state.json").write_text('{"pieces": {}}')
         code, out = cli(w4ve, "--dir", str(cmp), "join", HUB, invite)
         (ROOT / "join.txt").write_text(out)
-        if code or "this server is cmp" not in out or "already in mods/" not in out:
+        if code or "this server is cmp" not in out or "(sha256 checked)" not in out:
             raise AssertionError("join failed: " + out)
         cmp_identity = json.loads((cmp / "game/config/wavechat/w4ve-identity.json").read_text())
         if cmp_identity["community"] != smp_identity["community"] or cmp_identity["instance"] == smp_identity["instance"]:
@@ -248,6 +246,7 @@ def main():
                   "leave_clears_session_choice": "passed", "doctor_clean_on_both": "passed",
                   "join_and_leave_lines": actors["steps"]["joinLine"] + " / " + actors["steps"]["leaveLine"],
                   "defaults_without_manual_config": "passed",
+                  "jar_downloaded_from_the_hub": "passed",
                   "runtime_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                   "package_sha256": hashlib.sha256((INPUTS / "wavechat-server.w4ve").read_bytes()).hexdigest(),
                   "online_auth_and_modded_clients": "not tested"}
