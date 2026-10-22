@@ -4359,6 +4359,204 @@ def server_running_under_guardian(server):
     return client, bool(proc and proc.get("state") in ("running", "starting"))
 
 
+# ------------------------------------------------------------- one community
+#
+# A community is several Minecraft servers around one hub. The server where
+# the hub lives is paired by `w4ve configure`; every other server joins with a
+# code its operator hands over, the way a Discord invite works. Nobody copies
+# a secret, a community id or an instance id between machines.
+
+IDENTITY_FILE = "config/wavechat/w4ve-identity.json"
+
+
+def _paired_piece(server, wanted=None):
+    """The installed piece that owns this server's community: (pid, entry)."""
+    paired = {pid: entry for pid, entry in server.state["pieces"].items()
+              if entry.get("pairing")}
+    if wanted:
+        if wanted not in paired:
+            problem(f"{wanted} is not installed here, or does not pair servers")
+            return None, None
+        return wanted, paired[wanted]
+    if not paired:
+        problem("nothing here runs a community yet")
+        say(Out.dim("  the server with the hub runs this; on another server, `w4ve join` is the one"))
+        return None, None
+    if len(paired) > 1:
+        problem("more than one piece pairs servers here: " + ", ".join(sorted(paired)))
+        say(Out.dim("  say which with --piece"))
+        return None, None
+    return next(iter(paired.items()))
+
+
+def cmd_community(args, index):
+    """Invite another server into this one's community, or list who is in it."""
+    server = need_server(args)
+    pid, entry = _paired_piece(server, args.piece)
+    if pid is None:
+        return 2
+    from identity import Authority, IdentityDenied, IdentityConflict
+    database = server.root / "w4ve/identity/authority.sqlite3"
+    if not database.exists():
+        problem(f"{pid} is not paired yet; `w4ve configure {pid}` does it")
+        return 1
+    authority = Authority(database)
+    hub = str(server.settings_of(pid).get(entry["pairing"].get("url_setting", ""), "")).rstrip("/")
+
+    if args.action == "invite":
+        if not args.name:
+            problem("say what the new server is called: `w4ve community invite cmp`")
+            return 2
+        if args.dry_run:
+            say(f"would make a one-time code to add {args.name} to this community")
+            return 0
+        try:
+            invite = authority.invite_server(pid, args.name)
+        except ValueError as exc:
+            problem(str(exc))
+            return 2
+        except IdentityConflict as exc:
+            problem(str(exc))
+            return 1
+        except IdentityDenied:
+            problem(f"{pid} is not paired yet; `w4ve configure {pid}` does it")
+            return 1
+        minutes = Authority.INVITE_LIFETIME // 60
+        say(f"{Out.ok('invite')}  {Out.bold(invite['code'])}  for {args.name}, "
+            f"good once, for {minutes} minutes")
+        say()
+        say("On the new server, in its folder:")
+        say("  " + Out.bold(f"w4ve join {hub or '<this hub address>'} {invite['code']}"))
+        say(Out.dim("  it joins this community, gets WaveChat, and is called "
+                    f"`{args.name}` in /chat and in the labels"))
+        return 0
+
+    try:
+        community = json.loads((server.root / entry["pairing"]["consumer_config"])
+                               .read_text(encoding="utf-8"))["community"]
+        servers = authority.community_servers(community)["servers"]
+    except (OSError, ValueError, KeyError, TypeError, IdentityDenied):
+        problem(f"{pid} is not paired yet; `w4ve configure {pid}` does it")
+        return 1
+    if args.json:
+        emit_json("community", {"community": community, "hub": hub, "servers": servers})
+        return 0
+    say(f"{len(servers)} server{'s' if len(servers) != 1 else ''} in this community"
+        + (f", around {hub}" if hub else ""))
+    for row in servers:
+        mark = "" if row["enabled"] else Out.dim("  (switched off)")
+        say(f"  {row['name']}{mark}")
+    say(Out.dim("  `w4ve community invite <name>` adds another one"))
+    return 0
+
+
+def _companion_for(server, manifest_url):
+    """(url, sha256, version) of the WaveChat jar for this Minecraft, or a reason."""
+    try:
+        manifest = json.loads(fetch(manifest_url, timeout=20))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return None, f"could not read {manifest_url}: {exc}"
+    release = manifest.get(server.mc) if isinstance(manifest, dict) else None
+    if not isinstance(release, dict):
+        offered = ", ".join(sorted(manifest)) if isinstance(manifest, dict) else "nothing"
+        return None, f"the hub has no WaveChat for Minecraft {server.mc} (it has {offered})"
+    url, digest = release.get("url"), release.get("sha256")
+    if (not isinstance(url, str) or not url.startswith("https://")
+            or not isinstance(digest, str) or len(digest) != 64):
+        return None, "the hub's download list is malformed"
+    return (url, digest, str(release.get("version", "?"))), None
+
+
+def cmd_join(args, index):
+    """Join a community: spend the code, keep the identity, get WaveChat."""
+    server = need_server(args)
+    hub = args.hub.strip().rstrip("/")
+    if not hub.startswith("https://"):
+        hub = "https://" + hub.split("://", 1)[-1]
+    code = args.code.strip().upper()
+    if not re.fullmatch(r"W4-[2-9A-Z]{4}-[2-9A-Z]{4}", code):
+        problem("a join code looks like W4-7K2P-9QXM; the operator of the hub's server gets one "
+                "with `w4ve community invite <name>`")
+        return 2
+    from pairing import contained, write_owned
+    game_root = server.root / server.game_dir
+    try:
+        target = contained(game_root, IDENTITY_FILE)
+    except ValueError as exc:
+        problem(str(exc))
+        return 1
+    if target.exists():
+        try:
+            current = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            current = {}
+        problem("this server already belongs to a community"
+                + (f" around {current['public_url']}" if current.get("public_url") else ""))
+        say(Out.dim(f"  {target} says so; it is left as it is"))
+        return 1
+    if args.dry_run:
+        say(f"would join the community around {hub} with {code}, write {IDENTITY_FILE} "
+            "and add WaveChat to mods/")
+        return 0
+
+    request = urllib.request.Request(hub + "/v2/community/join", method="POST",
+                                     data=json.dumps({"code": code}).encode("utf-8"),
+                                     headers={"User-Agent": USER_AGENT,
+                                              "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            answer = json.loads(response.read(16384))
+    except urllib.error.HTTPError as exc:
+        try:
+            reason = json.loads(exc.read(4096)).get("detail") or exc.reason
+        except (ValueError, OSError):
+            reason = exc.reason
+        problem(f"the hub said no: {reason}")
+        return 1
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        problem(f"could not reach the hub at {hub}: {exc}")
+        return 1
+
+    identity = answer.get("identity") if isinstance(answer, dict) else None
+    if (not isinstance(identity, dict) or identity.get("schema") != 1
+            or identity.get("owner") != "wavechat-server" or identity.get("audience") != "wavechat"
+            or not all(isinstance(identity.get(name), str) for name in ("community", "instance", "secret"))
+            or str(identity.get("public_url", "")).rstrip("/") != hub):
+        problem("the hub answered something that is not a community identity; nothing was written")
+        return 1
+    try:
+        write_owned(target, identity)
+    except (ValueError, OSError) as exc:
+        problem(f"joined, but could not keep the identity: {exc}")
+        say(Out.dim("  the code is spent; ask for a new one once the folder is writable"))
+        return 1
+    name = str(answer.get("name", "?"))
+    say(f"{Out.ok('joined')}  this server is {Out.bold(name)} in the community around {hub}")
+    say(Out.dim(f"  identity in {IDENTITY_FILE} (mode 600); its secret is never printed"))
+
+    mods = game_root / "mods"
+    present = sorted(mods.glob("wavechat-*.jar")) if mods.is_dir() else []
+    if present:
+        say(f"  WaveChat is already in mods/ ({present[0].name}); left as it is")
+    else:
+        found, why = _companion_for(server, answer.get("companion") or hub + "/dl/latest.json")
+        if found is None:
+            problem(why)
+            say(Out.dim("  put the WaveChat jar for this version in mods/ by hand"))
+        else:
+            url, digest, version = found
+            destination = mods / url.rsplit("/", 1)[-1]
+            got, error = download(url, destination, {"sha256": digest}, quiet=True)
+            if got is None:
+                problem(f"WaveChat {version} did not arrive: {error}")
+            else:
+                say(f"{Out.ok('added')}  WaveChat {version} to mods/ (sha256 checked)")
+    say()
+    say("Restart the server and its players are in the community: same chat, same /link, "
+        f"and `/chat {name} off` works on the others.")
+    return 0
+
+
 def cmd_backup(args, index):
     """Snapshots of this server's configuration, and its world through its own engine."""
     server = need_server(args)
@@ -5568,6 +5766,19 @@ def build_parser():
     migrate.add_argument("--load", action="store_true",
                          help="inspect: load the plugins for real, against nothing")
 
+    community = add("community", cmd_community,
+                    "the servers around this hub, and inviting one more")
+    community.add_argument("action", nargs="?", choices=["list", "invite"], default="list",
+                           help="list (default): who is in it. invite <name>: a one-time code "
+                                "for another server")
+    community.add_argument("name", nargs="?", help="invite: what players will call the new server")
+    community.add_argument("--piece", help="which piece runs the community, when more than one could")
+    community.add_argument("--json", action="store_true", help="list: one JSON document")
+
+    join = add("join", cmd_join, "join another server's community with the code it gave you")
+    join.add_argument("hub", help="the hub address the code came with")
+    join.add_argument("code", help="the W4-XXXX-XXXX code")
+
     self_update = add("self-update", cmd_self_update,
                       "update w4ve itself to the newest release")
     self_update.add_argument("--check", action="store_true",
@@ -5579,7 +5790,7 @@ def build_parser():
     for name in ("run", "start", "stop", "console", "logs", "pack", "repair",
                  "plugins", "configure", "http", "storage", "dev", "api", "exec-service",
                  "prepare", "source", "permissions", "self-update", "help", "migrate",
-                 "backup"):
+                 "backup", "community", "join"):
         subparsers.choices[name].set_defaults(needs_index=False)
 
     # --help lists them in the order somebody meets them, not the order the
