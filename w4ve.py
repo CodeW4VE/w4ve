@@ -4254,8 +4254,12 @@ def write_backup_record(root, record):
     os.replace(temporary, path)
 
 
-def take_config_snapshot(server, note_text="", kind="manual"):
-    """Write one config snapshot and its record. Returns the record."""
+def take_config_snapshot(server, note_text="", kind="manual", keep=()):
+    """Write one config snapshot and its record. Returns the record.
+
+    `keep` are snapshot ids the pruning must not touch this time: the one a
+    restore is about to open is the obvious one.
+    """
     import tarfile
     root = server.root
     folder = backups_dir(root)
@@ -4296,15 +4300,19 @@ def take_config_snapshot(server, note_text="", kind="manual"):
               "archive_sha256": sha256_of(archive), "files": files,
               "skipped": skipped, "verified": None}
     write_backup_record(root, record)
-    prune_backups(root)
+    prune_backups(root, keep=(*keep, ident))
     return record
 
 
-def prune_backups(root):
+def prune_backups(root, keep=()):
     """Keep the newest BACKUP_KEEP snapshots. A pre-restore one is never pruned
-    while it is among the newest, because it is how a restore is undone."""
+    while it is among the newest, because it is how a restore is undone, and
+    nothing in `keep` is pruned at all (found by review: restoring the oldest
+    with the retention full deleted it before it was opened)."""
     records = sorted(list_backups(root), key=lambda r: r["created"])
     for record in records[:-BACKUP_KEEP]:
+        if record["id"] in keep:
+            continue
         for name in (record["archive"], f"{record['id']}.json"):
             (backups_dir(root) / name).unlink(missing_ok=True)
 
@@ -4734,7 +4742,8 @@ def restore_config(server, records, args):
             return 2
         if not ask("Restore it?", default=False):
             return 0
-    before = take_config_snapshot(server, f"before restoring {record['id']}", kind="pre-restore")
+    before = take_config_snapshot(server, f"before restoring {record['id']}", kind="pre-restore",
+                                  keep=(record["id"],))
     archive = backups_dir(root) / record["archive"]
     wanted = {relative for _, relative in changes}
     with tarfile.open(archive, "r:gz") as tar:
@@ -4750,7 +4759,13 @@ def restore_config(server, records, args):
             target.parent.mkdir(parents=True, exist_ok=True)
             data = tar.extractfile(member).read()
             temporary = target.with_name(target.name + ".w4ve-restore")
-            temporary.write_bytes(data)
+            # 600 from the first byte and never through a link somebody left
+            # there: some of these files are secrets (found by review).
+            if temporary.is_symlink() or temporary.exists():
+                temporary.unlink()
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            with os.fdopen(os.open(temporary, flags, 0o600), "wb") as stream:
+                stream.write(data)
             os.chmod(temporary, member.mode & 0o777 or 0o644)
             os.replace(temporary, target)
     bad = [relative for relative in wanted

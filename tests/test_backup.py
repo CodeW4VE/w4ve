@@ -149,6 +149,46 @@ class Restore(AServer):
         self.assertEqual(code, 0)
         self.assertEqual(properties.read_text(), "motd=broken\n")
 
+    def test_restoring_the_oldest_with_retention_full_keeps_it(self):
+        # Found by review: the pre-restore snapshot pruned the one being
+        # restored before it was opened.
+        tick = [0]
+        def clock(fmt, *rest):
+            # One second per snapshot, so "oldest" means something.
+            if fmt == "%Y%m%d-%H%M%S":
+                tick[0] += 1
+                return "20261022-0000%02d" % tick[0]
+            return "2026-10-22T00:00:%02d" % tick[0]
+        with mock.patch.object(w4ve, "BACKUP_KEEP", 2), mock.patch.object(w4ve.time, "strftime", clock):
+            oldest = self.snapshot()
+            self.snapshot()
+            properties = self.root / "server" / "server.properties"
+            properties.write_text("motd=broken\n")
+            code, out = run(self.root, "restore", oldest["id"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(properties.read_text(), "motd=hello\n")
+        self.assertIn(oldest["id"], [r["id"] for r in w4ve.list_backups(self.root)])
+
+    @unittest.skipUnless(os.name == "posix", "modes and symlinks")
+    def test_a_restored_secret_never_passes_through_a_readable_file_or_a_link(self):
+        record = self.snapshot()
+        secrets = self.root / "w4ve" / "secrets.json"
+        secrets.write_text('{"token": "changed"}')
+        trap = self.root / "elsewhere.txt"
+        trap.write_text("untouched")
+        (self.root / "w4ve" / "secrets.json.w4ve-restore").symlink_to(trap)
+        modes = []
+        real_open = os.open
+        def watching(path, flags, mode=0o777, *rest):
+            if str(path).endswith(".w4ve-restore"):
+                modes.append(mode)
+            return real_open(path, flags, mode, *rest)
+        with mock.patch.object(w4ve.os, "open", watching):
+            code, out = run(self.root, "restore", record["id"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(trap.read_text(), "untouched")
+        self.assertTrue(modes and all(mode == 0o600 for mode in modes))
+
     def test_dry_run_shows_the_plan_and_changes_nothing(self):
         record = self.snapshot()
         properties = self.root / "server" / "server.properties"
