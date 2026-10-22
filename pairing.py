@@ -95,7 +95,8 @@ def configure(server, owner, spec, settings):
             pass
     common = {"schema": 1, "owner": owner, "community": binding["community"],
               "instance": binding["instance"], "audience": spec["audience"], "public_url": public_url}
-    write_owned(issuer, {**common, "secret": binding["secret"]})
+    shared = [{"id": item["id"], "name": item["name"]} for item in binding["resources"]]
+    write_owned(issuer, {**common, "secret": binding["secret"], "resources": shared})
     write_owned(consumer, {**common, "resources": binding["resources"]})
     return {"enabled": True, "community": binding["community"], "instance": binding["instance"],
             "resources": binding["resources"], "consumer_config": str(consumer), "issuer_config": str(issuer)}
