@@ -246,6 +246,7 @@ def main():
                   "hide_until_leave": "passed", "show_again": "passed",
                   "tag_colours": actors["steps"]["colours"], "off_forever_and_list": "passed",
                   "leave_clears_session_choice": "passed", "doctor_clean_on_both": "passed",
+                  "join_and_leave_lines": actors["steps"]["joinLine"] + " / " + actors["steps"]["leaveLine"],
                   "defaults_without_manual_config": "passed",
                   "runtime_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                   "package_sha256": hashlib.sha256((INPUTS / "wavechat-server.w4ve").read_bytes()).hexdigest(),

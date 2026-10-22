@@ -65,6 +65,10 @@ async function main () {
   // Both servers learn their rosters on their next relay tick.
   await sleep(4000)
 
+  stage = 'join-line'
+  // The way ChatBridge has always told the other servers.
+  steps.joinLine = await sees(alice, '[cmp] BridgeQA_B joined cmp', 'join line from cmp')
+
   stage = 'cmp-to-smp'
   bob.chat('QA_FROM_CMP')
   steps.cmpToSmp = await sees(alice, '[cmp] <BridgeQA_B> QA_FROM_CMP', 'cmp chat on smp')
@@ -127,6 +131,8 @@ async function main () {
   await sees(bob, /until you leave\.\s*\[show again\]/, 'second hide')
   bob.quit()
   bots.delete(bob)
+  stage = 'leave-line'
+  steps.leaveLine = await sees(alice, '[cmp] BridgeQA_B left cmp', 'leave line from cmp')
   // The driver checks the hub forgot Bob's "until you leave" choice.
   await sleep(4000)
   fs.writeFileSync('/qa/work/bob-left.txt', 'left')
