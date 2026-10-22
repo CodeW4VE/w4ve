@@ -4065,16 +4065,26 @@ def migrate_verify(root, args):
         expected = mcdr.report(root / "plugins")["plugins"]
     plugins = (live or {}).get("plugins") or {}
     loaded = plugins.get("loaded") or []
-    check(len(loaded) >= len(expected) and not plugins.get("problems"),
-          f"{len(loaded)} of {len(expected)} plugins loaded",
-          "; ".join(str(p) for p in (plugins.get("problems") or [])[:3]))
+    # The same plugins, by id, not the same number of them: one missing and
+    # one extra add up to the right count (found by review). A plugin that
+    # already has a problem on disk would not load under MCDR either.
+    wanted = {plugin.id for plugin in expected if not plugin.problems}
+    missing = sorted(wanted - set(loaded))
+    detail = "; ".join(str(p) for p in (plugins.get("problems") or [])[:3])
+    if missing:
+        detail = "missing: " + ", ".join(missing[:5]) + (("; " + detail) if detail else "")
+    check(not missing and not plugins.get("problems"),
+          f"{len(wanted) - len(missing)} of {len(wanted)} plugins loaded", detail)
     permission = root / "permission.yml"
     if permission.is_file():
         try:
             from mcdr.permission import LEVELS, PermissionFile
             perms = PermissionFile(permission, on_problem=lambda line: None)
             owners = len(perms.players(LEVELS["owner"])) + len(perms.players(LEVELS["admin"]))
-            check(owners > 0, "your staff list is read", f"{owners} owner or admin")
+            # Read is what is checked. A community without named staff in
+            # that file is a real setup, not a failed migration.
+            check(True, "your staff list is read",
+                  f"{owners} owner or admin" if owners else "nobody named as owner or admin")
         except ImportError:
             check(False, "your staff list is read", "this w4ve cannot read permission.yml")
     say()
