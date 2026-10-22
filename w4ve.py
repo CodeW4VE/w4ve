@@ -4482,6 +4482,8 @@ def cmd_community(args, index):
     except (OSError, ValueError, KeyError, TypeError, IdentityDenied):
         problem(f"{pid} is not paired yet; `w4ve configure {pid}` does it")
         return 1
+    if args.action in ("color", "label"):
+        return _style_server(authority, community, servers, args)
     if args.json:
         emit_json("community", {"community": community, "hub": hub, "servers": servers})
         return 0
@@ -4489,8 +4491,40 @@ def cmd_community(args, index):
         + (f", around {hub}" if hub else ""))
     for row in servers:
         mark = "" if row["enabled"] else Out.dim("  (switched off)")
-        say(f"  {row['name']}{mark}")
-    say(Out.dim("  `w4ve community invite <name>` adds another one"))
+        tag = f"[{row['label']}] {row['color']}"
+        say(f"  {row['name']:<14} {tag}{mark}")
+    say(Out.dim("  `w4ve community invite <name>` adds another one; "
+                "`w4ve community color|label <server> <value>` changes how its lines look"))
+    return 0
+
+
+def _style_server(authority, community, servers, args):
+    """`w4ve community color cmp red`, `w4ve community label discord dc`."""
+    from identity import SERVER_COLORS
+    if not args.name or not args.value:
+        problem(f"say which server and what: `w4ve community {args.action} cmp "
+                + ("red`" if args.action == "color" else "c`"))
+        if args.action == "color":
+            say(Out.dim("  colours: " + ", ".join(SERVER_COLORS)))
+        return 2
+    row = next((r for r in servers if r["name"] == args.name), None)
+    if row is None:
+        problem(f"there is no server called {args.name}; the community has "
+                + ", ".join(r["name"] for r in servers))
+        return 1
+    if args.dry_run:
+        say(f"would set the {args.action} of {args.name} to {args.value}")
+        return 0
+    try:
+        if args.action == "color":
+            authority.style_instance(community, row["instance"], color=args.value)
+        else:
+            authority.style_instance(community, row["instance"], label=args.value)
+    except ValueError as exc:
+        problem(str(exc))
+        return 2
+    say(f"{Out.ok('ok')}  {args.name}: {args.action} {args.value}")
+    say(Out.dim("  the other servers pick it up within five minutes, or when they restart"))
     return 0
 
 
@@ -5828,10 +5862,12 @@ def build_parser():
 
     community = add("community", cmd_community,
                     "the servers around this hub, and inviting one more")
-    community.add_argument("action", nargs="?", choices=["list", "invite"], default="list",
+    community.add_argument("action", nargs="?", choices=["list", "invite", "color", "label"], default="list",
                            help="list (default): who is in it. invite <name>: a one-time code "
-                                "for another server")
-    community.add_argument("name", nargs="?", help="invite: what players will call the new server")
+                                "for another server. color|label <server> <value>: how its lines look")
+    community.add_argument("name", nargs="?", help="invite: what players will call the new server; "
+                                                   "color/label: which server")
+    community.add_argument("value", nargs="?", help="color/label: the new colour or [label]")
     community.add_argument("--piece", help="which piece runs the community, when more than one could")
     community.add_argument("--json", action="store_true", help="list: one JSON document")
 

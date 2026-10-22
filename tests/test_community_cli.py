@@ -68,9 +68,29 @@ class AnInviteAndAJoin(unittest.TestCase):
         (self.new_root / "w4ve.toml").write_text('[server]\nkind="server"\nmc="1.21"\ngame_dir="server"\n')
         (self.new_root / "w4ve/state.json").write_text('{"pieces": {}}')
 
-    def community(self, action="list", name=None, **extra):
-        return call(w4ve.cmd_community, self.hub_root, action=action, name=name, piece=None,
-                    json=False, **extra)
+    def community(self, action="list", name=None, value=None, **extra):
+        return call(w4ve.cmd_community, self.hub_root, action=action, name=name, value=value,
+                    piece=None, json=False, **extra)
+
+    def test_the_list_shows_each_servers_tag_and_colour(self):
+        self.join(self.invite()[0])
+        code, out = self.community()
+        self.assertIn("[smp] aqua", out)
+        self.assertIn("[cmp] light_purple", out)
+
+    def test_colour_and_label_are_changed_by_server_name(self):
+        self.join(self.invite()[0])
+        self.assertEqual(self.community("color", "cmp", "red")[0], 0)
+        self.assertEqual(self.community("label", "cmp", "c")[0], 0)
+        self.assertIn("[c] red", self.community()[1])
+
+    def test_a_wrong_colour_or_server_says_what_there_is(self):
+        code, out = self.community("color", "smp", "pink")
+        self.assertEqual(code, 2)
+        self.assertIn("light_purple", out)
+        code, out = self.community("color", "nope", "red")
+        self.assertEqual(code, 1)
+        self.assertIn("the community has smp", out)
 
     def invite(self, name="cmp"):
         code, out = self.community("invite", name)

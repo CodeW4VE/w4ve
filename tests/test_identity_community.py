@@ -103,6 +103,35 @@ class CommunityServers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.authority.invite_server("chat", bad)
 
+    # ----------------------------------------------------------------- styles
+
+    def styles(self):
+        return {row["name"]: (row["color"], row["label"])
+                for row in self.authority.community_servers(self.first["community"])["servers"]}
+
+    def test_servers_get_minewave_colours_in_the_order_they_joined(self):
+        for name in ("cmp", "cmp2", "mirror"):
+            self.authority.join_server(self.authority.invite_server("chat", name)["code"])
+        self.assertEqual(self.styles(), {"smp": ("aqua", "smp"), "cmp": ("light_purple", "cmp"),
+                                         "cmp2": ("red", "cmp2"), "mirror": ("yellow", "mirror")})
+
+    def test_a_chosen_colour_is_kept_and_not_handed_out_again(self):
+        joined = self.authority.join_server(self.authority.invite_server("chat", "cmp")["code"])
+        self.authority.style_instance(self.first["community"], joined["instance"], color="aqua", label="c")
+        styles = self.styles()
+        self.assertEqual(styles["cmp"], ("aqua", "c"))
+        self.assertNotEqual(styles["smp"][0], "aqua")
+
+    def test_changing_the_label_keeps_the_colour(self):
+        self.authority.style_instance(self.first["community"], self.first["instance"], color="gold")
+        self.authority.style_instance(self.first["community"], self.first["instance"], label="S")
+        self.assertEqual(self.styles()["smp"], ("gold", "S"))
+
+    def test_colours_and_labels_are_checked(self):
+        for color, label in (("pink", None), (None, ""), (None, "a label that is long")):
+            with self.assertRaises(ValueError):
+                self.authority.style_instance(self.first["community"], self.first["instance"], color, label)
+
     def test_a_folder_becomes_a_name(self):
         self.assertEqual(default_server_name("/srv/My SMP"), "my-smp")
         self.assertEqual(default_server_name("/srv/__"), "server")
