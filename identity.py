@@ -717,7 +717,14 @@ class Authority:
                       (community, subject)).fetchone():
             raise IdentityDenied("account unavailable")
         # Whoever proves both halves now wins over an older link on either
-        # side: re-linking after changing accounts needs nobody's help.
+        # side: re-linking after changing accounts needs nobody's help. What
+        # it took away is said, so the account that lost it can be told.
+        replaced = [{"minecraft_name": row["minecraft_name"], "subject": row["subject"],
+                     "discord_id": row["discord_id"], "discord_name": row["discord_name"]}
+                    for row in db.execute(
+                        "SELECT * FROM identity_links WHERE community=? AND (subject=? OR discord_id=?)",
+                        (community, subject, discord_id))
+                    if (row["subject"], row["discord_id"]) != (subject, discord_id)]
         db.execute("DELETE FROM identity_links WHERE community=? AND (subject=? OR discord_id=?)",
                    (community, subject, discord_id))
         now = int(self.clock())
@@ -727,7 +734,8 @@ class Authority:
                    (community, subject, discord_id))
         self._changed(db, community)
         return {"community": community, "subject": subject, "minecraft_name": minecraft_name,
-                "discord_id": discord_id, "discord_name": discord_name, "linked_at": now}
+                "discord_id": discord_id, "discord_name": discord_name, "linked_at": now,
+                "replaced": replaced}
 
     def link_code_for_player(self, token, audience):
         key(audience)
