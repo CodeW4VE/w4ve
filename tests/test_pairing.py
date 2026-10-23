@@ -114,6 +114,24 @@ class PairingTests(unittest.TestCase):
         self.assertNotIn(issuer["secret"], (self.root / "w4ve.toml").read_text())
         self.assertIn("paired", out.getvalue())
 
+    def test_cli_set_with_a_setting_still_missing_says_so_and_does_not_pair(self):
+        # Found with a real Discord bot: a token made one more setting
+        # necessary, `--set` answered "saved" and pairing silently never ran.
+        self.server.state["pieces"]["wavechat-server"] = {
+            "version": "1.1.0", "pairing": SPEC,
+            "settings": [{"name": "native_chat", "type": "bool", "default": True},
+                         {"name": "public_url", "type": "url", "required": True},
+                         {"name": "discord_token", "type": "text", "required": False},
+                         {"name": "discord_channel", "type": "text", "when": "discord_token"}]}
+        self.server.save_state()
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            result = w4ve.main(["--dir", str(self.root), "configure", "wavechat-server",
+                                "--set", "public_url=https://chat.example.test", "--set", "discord_token=x"])
+        self.assertEqual(result, 1)
+        self.assertIn("discord_channel", out.getvalue() + err.getvalue())
+        self.assertFalse((self.root / "server/config/wavechat/w4ve-identity.json").exists())
+
     def test_invalid_paths_and_duplicate_resources_are_refused(self):
         for relative in ("w4ve/../escape.json", "w4ve//bad.json", "w4ve\\bad.json"):
             with self.assertRaises(ValueError):

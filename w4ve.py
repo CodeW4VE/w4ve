@@ -2990,9 +2990,16 @@ def cmd_configure(args, index):
 
     if args.set:
         result = _set_settings(server, pid, declarations, values, args)
-        if result == 0 and not args.dry_run and not missing_settings(server, pid):
-            return _configure_pairing(server, pid, entry)
-        return result
+        if result or args.dry_run:
+            return result
+        # Saved, but a setting another answer made necessary is still empty:
+        # say so, or the pairing that never happened looks like it did.
+        still = missing_settings(server, pid)
+        if still:
+            problem("still missing: " + ", ".join(d.name for d in still))
+            say(Out.dim(f"  set them with `w4ve configure {pid} --set name=value`; nothing was paired yet"))
+            return 1
+        return _configure_pairing(server, pid, entry)
 
     # An application id in the manifest means the piece can print its own
     # invite link, which is the step people get wrong when they do it by hand.
