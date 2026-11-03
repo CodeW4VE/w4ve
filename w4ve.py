@@ -1675,6 +1675,10 @@ def cmd_init(args, index):
         (game / "eula.txt").write_text(
             f"# Accepted through `w4ve init` on {time.strftime('%Y-%m-%d')}: {EULA_URL}\n"
             "eula=true\n", encoding="utf-8")
+        properties = game / 'server.properties'
+        if not properties.exists():
+            properties.write_text('# Created by w4ve init; Minecraft fills remaining defaults on first start.\n'
+                                  'server-port=25565\nonline-mode=true\n', encoding='utf-8')
         say(f"{Out.ok('ok')}  Fabric loader {version} for Minecraft {mc}, in {LAUNCHER}")
 
     body = TEMPLATE.format(
