@@ -1521,6 +1521,19 @@ def ask_text(question, default=""):
     return answer or default
 
 
+def ask_eula():
+    while True:
+        try:
+            answer = input('Do you accept the Minecraft EULA? Type yes or no [no]: ').strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return False
+        if answer in ('yes', 'y', 'si', 'sí'):
+            return True
+        if answer in ('no', 'n'):
+            return False
+        say('EULA not accepted. Enter does not accept it; type yes to accept or no to cancel.')
+
+
 def cmd_init(args, index):
     """Adopt the server in this folder, or make one. Look first, then act."""
     banner()
@@ -1641,7 +1654,7 @@ def cmd_init(args, index):
         if not accept_eula:
             say()
             say(f"Minecraft needs you to accept its EULA: {EULA_URL}")
-            accept_eula = interactive and ask("Do you accept it?", default=False)
+            accept_eula = interactive and ask_eula()
         if not accept_eula:
             problem("not making a server without the EULA accepted "
                     "(--accept-eula says you do)")
