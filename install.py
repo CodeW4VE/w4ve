@@ -205,7 +205,7 @@ def main():
             release = args.prefix / "releases" / args.rollback
             verified_release(release, args.rollback)
             command = activate(release, args.bin_dir)
-        print("W4VE installed: %s\nExisting server processes were not restarted." % command)
+        print("W4VE installed: %s" % command)
         setup_path(command)
         return 0
     except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
