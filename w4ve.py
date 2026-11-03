@@ -3046,6 +3046,35 @@ def _pick(options, title, current=None):
         return chosen[0]
 
 
+def secret_input(value):
+    if value.startswith('@'):
+        path = Path(value[1:]).expanduser()
+        try:
+            if not path.is_file() or path.stat().st_size > 16384:
+                raise OSError()
+            return path.read_text(encoding='utf-8').strip()
+        except OSError:
+            raise settings_module().SettingError('secret file is missing, unreadable or larger than 16 KiB') from None
+    if value.startswith('$'):
+        name = value[1:]
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) or not os.environ.get(name):
+            raise settings_module().SettingError('secret environment variable is missing or empty')
+        return os.environ[name].strip()
+    return value
+
+
+def configured_answer(declaration, raw):
+    value = declaration.coerce(secret_input(raw) if declaration.secret else raw)
+    if declaration.name == 'discord_token' and value:
+        provider = discover_module()
+        if provider is not None:
+            try:
+                provider.discord_me(value)
+            except provider.DiscoveryError as exc:
+                raise settings_module().SettingError(str(exc)) from None
+    return value
+
+
 def _ask_one(declaration, current, context, server, pid, args):
     """Ask for one setting, going and looking first when it can."""
     module = settings_module()
@@ -3076,7 +3105,7 @@ def _ask_one(declaration, current, context, server, pid, args):
         if answer is None or (declaration.secret and answer == ""):
             return current if current is not None else declaration.default
         try:
-            return declaration.coerce(answer)
+            return configured_answer(declaration, answer)
         except module.SettingError as exc:
             problem(f"  {exc}")
 
@@ -3172,6 +3201,15 @@ def cmd_configure(args, index):
         if declaration.when and not values.get(declaration.when):
             continue
         known = declaration.name in values
+        if declaration.name == 'discord_token' and values.get(declaration.name):
+            try:
+                configured_answer(declaration, values[declaration.name])
+            except module.SettingError as exc:
+                problem(str(exc))
+                if not sys.stdin.isatty():
+                    return 1
+                values.pop(declaration.name, None)
+                known = False
         if known and not args.all:
             continue
         if not declaration.required and not args.all and not sys.stdin.isatty():
@@ -3349,7 +3387,7 @@ def _set_settings(server, pid, declarations, values, args):
             problem(f"{pid} has no setting called {name!r}")
             return 1
         try:
-            value = declaration.coerce(raw)
+            value = configured_answer(declaration, raw)
         except module.SettingError as exc:
             problem(f"{name}: {exc}")
             return 1
