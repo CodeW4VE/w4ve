@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import types
 from pathlib import Path, PurePosixPath
 
 REQUIRED = {"terminalui.py", "w4ve.py", "runtime.py", "package.py", "worker.py", "api.py",
@@ -18,6 +19,35 @@ REQUIRED = {"terminalui.py", "w4ve.py", "runtime.py", "package.py", "worker.py",
             "pairing.py", "gameevents.py", "serviceprep.py", "sourceprep.py", "httpprobe.py", "sdk/conformance.py", "sdk/python/w4ve_plugin/__init__.py",
             "mcdr/__init__.py"}
 VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?")
+
+
+def terminal_ui(archive=None):
+    """Use the same UI when this installer was downloaded on its own.
+
+    Validate the entire archive before executing its UI module. Bootstrap has
+    already checked the archive SHA256, and read_archive checks every member.
+    """
+    try:
+        import terminalui
+        return terminalui
+    except ModuleNotFoundError:
+        if archive is None:
+            return None
+        _, files, _ = read_archive(archive)
+        module = types.ModuleType('w4ve_installer_ui')
+        exec(compile(files['terminalui.py'], 'terminalui.py', 'exec'), module.__dict__)
+        return module
+
+
+def output(text='', *, error=False):
+    ui = terminal_ui()
+    stream = sys.stderr if error else sys.stdout
+    if ui:
+        ui.Output(stream).write(text)
+    else:
+        # A standalone installer can fail before it has a verified UI module.
+        # This path deliberately has no terminal escapes or color codes.
+        print(text, file=stream)
 
 
 def default_bin_dir():
@@ -48,11 +78,13 @@ def setup_path(command):
         if line not in text.splitlines():
             with profile.open('a', encoding='utf-8') as stream:
                 stream.write('\n# W4VE\n' + line + '\n')
-    print('PATH saved for future shells. For this shell, run: ' + line)
-    print('Available immediately by its full path: ' + shlex.quote(str(command)))
+    output('PATH saved for future shells. For this shell, run: ' + line)
+    output('Available immediately by its full path: ' + shlex.quote(str(command)))
 
 
 def first_steps(command, *, setup=None, server_dir=None):
+    ui = terminal_ui()
+    view = ui.Output() if ui else None
     terminal = None
     try:
         if sys.stdin.isatty():
@@ -63,27 +95,36 @@ def first_steps(command, *, setup=None, server_dir=None):
             except OSError:
                 pass
         if terminal is None and setup is None:
-            print('Next: w4ve init   inspect or create a server; w4ve run   start it')
+            if view:
+                view.card('W4VE installed', 'w4ve init')
+            else:
+                output('Next: w4ve init   inspect or create a server; w4ve run   start it')
             return 0
         def answer(prompt):
-            print(prompt, end='', flush=True)
+            sys.stdout.write(prompt)
+            sys.stdout.flush()
             return terminal.readline().strip() if terminal else ''
         if setup is None:
-            print('1) Create a server — w4ve init --create')
-            print('2) Use an existing server — w4ve init')
-            print('3) Finish — leave server setup for later')
-            choice = answer('Choose [3]: ')
+            output('1) Create a server: w4ve init --create')
+            output('2) Use an existing server: w4ve init')
+            output('3) Finish: leave server setup for later')
+            prompt = view.prompt('Choose your next step', '3', 'Make a world now, or come back when you are ready.') if view else 'Choose [3]: '
+            choice = answer(prompt)
             while choice not in ('', '1', '2', '3'):
-                choice = answer('Choose 1, 2 or 3 [3]: ')
+                output(view.mark('bad', 'Choose 1, 2 or 3; that option does not exist.') if view else 'Choose 1, 2 or 3.')
+                choice = answer(prompt)
             setup = {'1': 'create', '2': 'adopt'}.get(choice, 'none')
         if setup == 'none':
+            if view:
+                view.card('W4VE installed', 'w4ve init')
             return 0
-        folder = server_dir or answer('Server folder [./server]: ') or './server'
+        folder = server_dir or answer(view.prompt('Server folder', './server', 'Your world and server files will stay here.') if view else 'Server folder [./server]: ') or './server'
         argv = [str(command), '--dir', str(Path(folder).expanduser()), 'init']
         if setup == 'create':
             argv.append('--create')
-        print('Running: ' + shlex.join(argv))
-        return subprocess.run(argv, stdin=terminal or subprocess.DEVNULL).returncode
+        output('Running: ' + shlex.join(argv))
+        return subprocess.run(argv, stdin=terminal or subprocess.DEVNULL,
+                              env={**os.environ, 'W4VE_BANNER_SHOWN': '1'}).returncode
     finally:
         if terminal is not None and terminal is not sys.stdin:
             terminal.close()
@@ -238,6 +279,15 @@ def main():
     parser.add_argument('--no-path', action='store_true', help='keep shell profiles unchanged (for self-update)')
     args = parser.parse_args()
     try:
+        ui = terminal_ui(args.archive)
+        if ui:
+            # Reuse this verified module in helpers of a standalone installer.
+            sys.modules.setdefault('terminalui', ui)
+        view = ui.Output() if ui else None
+        fresh = not (args.bin_dir / 'w4ve').exists()
+        progress = ui.Progress('Installing W4VE', 3, 4, view) if ui else None
+        if progress:
+            progress.update(0)
         if args.archive:
             command = install(args.archive, args.prefix, args.bin_dir)
         else:
@@ -246,12 +296,25 @@ def main():
             release = args.prefix / "releases" / args.rollback
             verified_release(release, args.rollback)
             command = activate(release, args.bin_dir)
-        print("W4VE installed: %s" % command)
+        if progress:
+            progress.update(100)
+            progress.finish()
+            activated = ui.Progress('Activating the command', 4, 4, view)
+            activated.update(100)
+            activated.finish()
+        output("W4VE installed: %s" % command)
         if not args.no_path:
             setup_path(command)
+        if view and args.archive and fresh:
+            # Read the release manifest only when available (fixtures can mock install).
+            try:
+                version = read_archive(args.archive)[0]
+            except OSError:
+                version = 'ready'
+            view.banner(version)
         return first_steps(command, setup=args.setup, server_dir=args.server_dir)
     except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
-        print("W4VE installation refused: %s" % exc, file=sys.stderr)
+        output("W4VE installation refused: %s" % exc, error=True)
         return 1
 
 

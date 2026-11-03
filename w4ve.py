@@ -108,7 +108,8 @@ from terminalui import plain
 
 
 def banner():
-    Output().banner(VERSION)
+    if os.environ.get('W4VE_BANNER_SHOWN') != '1':
+        Output().banner(VERSION)
 
 
 def say(text=""):
