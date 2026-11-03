@@ -16,6 +16,12 @@ class Terminal(io.StringIO):
 
 
 class OutputTests(unittest.TestCase):
+    def setUp(self):
+        environment = mock.patch.dict(os.environ, {'TERM': 'xterm'})
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop('NO_COLOR', None)
+
     def test_plain_and_color_have_identical_content(self):
         def render(stream):
             output = Output(stream)

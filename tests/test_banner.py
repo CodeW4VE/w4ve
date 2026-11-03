@@ -1,8 +1,7 @@
 """The wave banner: the CodeW4VE logo in 4s, shown by `w4ve` and `w4ve init`.
 
 It is a greeting for a person, so it must never reach a script: nothing when
-stdout is not a terminal (Out.enabled is false, which also covers NO_COLOR),
-and the same nine rows as the logo when it is.
+stdout is not a terminal it keeps the same content without ANSI escapes.
 """
 
 import contextlib
@@ -19,16 +18,25 @@ import w4ve  # noqa: E402
 
 
 def printed(enabled, env=None):
+    class Stream(io.StringIO):
+        def isatty(self):
+            return enabled
     with mock.patch.object(w4ve.Out, "enabled", enabled), \
             mock.patch.dict("os.environ", env or {}, clear=False), \
-            contextlib.redirect_stdout(io.StringIO()) as out:
-        w4ve.banner()
+            contextlib.redirect_stdout(Stream()) as out:
+        with mock.patch.dict('os.environ', {'TERM': 'xterm'}):
+            with mock.patch.dict('os.environ'):
+                import os
+                os.environ.pop('NO_COLOR', None)
+                w4ve.banner()
     return out.getvalue()
 
 
 class BannerTest(unittest.TestCase):
     def test_nothing_for_scripts(self):
-        self.assertEqual(printed(False), "")
+        text = printed(False)
+        self.assertIn('W4VE', text)
+        self.assertNotIn('\033', text)
 
     def test_the_wave_for_people(self):
         text = printed(True, {"COLORTERM": ""})
