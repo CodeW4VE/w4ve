@@ -3131,6 +3131,33 @@ def prepare_configured_piece(server, pid, args):
     """Complete the local setup authorized by the selected settings."""
     if getattr(args, 'dry_run', False):
         return 0
+    import serviceprep
+    pending = []
+    for name, raw in (server.config.get('services') or {}).items():
+        if not raw.get('python_requires') or owner_of(server, 'services', name) != pid:
+            continue
+        try:
+            planned = serviceprep.plan(server, name)
+            service, _ = with_answers(server, pid, raw)
+            interpreter = Path(service['command'][0])
+            metadata = interpreter.parent.parent / 'preparation.json'
+            previous = json.loads(metadata.read_text()) if metadata.is_file() else {}
+            if interpreter.is_file() and all(previous.get(key) == planned[key] for key in ('requirements', 'extras')):
+                continue
+        except (OSError, ValueError, KeyError):
+            previous = {}
+        pending.append(name)
+    if pending:
+        for name in pending:
+            say(f'Prepare the hub Python environment: w4ve prepare {name} --yes')
+        if not (getattr(args, 'yes', False) or ask('Prepare these service environments now?', default=True)):
+            return 1
+        for name in pending:
+            result = cmd_prepare(argparse.Namespace(service=name, dir=str(server.root), python=None,
+                include=[], wheelhouse=None, no_index=False, dry_run=False, yes=True), None)
+            if result:
+                return result
+        server = Server(server.root)
     if server.settings_of(pid).get('capture_game_chat') is True:
         say('Preparing public chat capture: w4ve source prepare --chat --yes')
         result = cmd_source(argparse.Namespace(action='prepare', dir=str(server.root),
