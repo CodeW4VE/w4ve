@@ -31,14 +31,17 @@ class AutomaticSetupTests(unittest.TestCase):
             path = root / w4ve.COMPANION_CONFIG
             path.parent.mkdir(parents=True)
             path.write_text('{\n// keep my comment\n"check_replies":true\n}')
+            server = w4ve.Server(root)
+            server.state['pieces']['wavechat-server'] = {'version': '1.1.0'}
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(w4ve.prepare_configured_piece(w4ve.Server(root), 'wavechat-server', argparse.Namespace()), 0)
+                self.assertEqual(w4ve.prepare_configured_piece(server, 'wavechat-server', argparse.Namespace()), 0)
             text = path.read_text()
             self.assertIn('// keep my comment', text)
             values = w4ve._read_lenient_json(path)
             self.assertTrue(values['require_link'])
             self.assertTrue(values['check_replies'])
             self.assertEqual(values['link_discord_url'], 'https://discord.gg/fixture')
+            self.assertTrue(w4ve.Server(root).state['pieces']['wavechat-server']['pending_restart'])
 
     def test_setup_prepares_companion_and_proxy_snippet_once(self):
         with tempfile.TemporaryDirectory() as directory:
