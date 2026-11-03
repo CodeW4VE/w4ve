@@ -11,6 +11,18 @@ import runtime
 
 
 class CrashRecoveryTests(unittest.TestCase):
+    def test_foreground_crash_and_recovery_are_visible_to_the_operator(self):
+        guardian = runtime.Guardian.__new__(runtime.Guardian)
+        guardian.echo = True
+        with tempfile.TemporaryDirectory() as directory:
+            guardian.journal = Path(directory) / 'journal.log'
+            with contextlib.redirect_stderr(io.StringIO()) as out:
+                guardian.log('server: running -> crashed (exit 137, possible out-of-memory)')
+                guardian.log('server: restarting (policy on-failure)')
+            self.assertIn('exit 137', out.getvalue())
+            self.assertIn('restarting', out.getvalue())
+            self.assertIn('crashed', guardian.journal.read_text())
+
     def test_launcher_progress_is_compact_and_failures_stay_visible(self):
         output = runtime.ConsoleOutput()
         with contextlib.redirect_stdout(io.StringIO()) as out:

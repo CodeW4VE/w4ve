@@ -940,6 +940,8 @@ class Guardian:
         line = "%s  %s\n" % (now(), text)
         with open(str(self.journal), "a") as fh:
             fh.write(line)
+        if self.echo and text.startswith('server:') and any(word in text for word in ('-> crashed', 'restarting', 'not restarting')):
+            print('[w4ve] ' + text, file=sys.stderr, flush=True)
 
     # ------------------------------------------------------------------ state
 
