@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import shlex
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -49,6 +50,43 @@ def setup_path(command):
                 stream.write('\n# W4VE\n' + line + '\n')
     print('PATH saved for future shells. For this shell, run: ' + line)
     print('Available immediately by its full path: ' + shlex.quote(str(command)))
+
+
+def first_steps(command, *, setup=None, server_dir=None):
+    terminal = None
+    try:
+        if sys.stdin.isatty():
+            terminal = sys.stdin
+        elif os.name != 'nt':
+            try:
+                terminal = open('/dev/tty', 'r+')
+            except OSError:
+                pass
+        if terminal is None and setup is None:
+            print('Next: w4ve init   inspect or create a server; w4ve run   start it')
+            return 0
+        def answer(prompt):
+            print(prompt, end='', flush=True)
+            return terminal.readline().strip() if terminal else ''
+        if setup is None:
+            print('1) Create a server — w4ve init --create')
+            print('2) Use an existing server — w4ve init')
+            print('3) Finish — leave server setup for later')
+            choice = answer('Choose [3]: ')
+            while choice not in ('', '1', '2', '3'):
+                choice = answer('Choose 1, 2 or 3 [3]: ')
+            setup = {'1': 'create', '2': 'adopt'}.get(choice, 'none')
+        if setup == 'none':
+            return 0
+        folder = server_dir or answer('Server folder [./server]: ') or './server'
+        argv = [str(command), '--dir', str(Path(folder).expanduser()), 'init']
+        if setup == 'create':
+            argv.append('--create')
+        print('Running: ' + shlex.join(argv))
+        return subprocess.run(argv, stdin=terminal or subprocess.DEVNULL).returncode
+    finally:
+        if terminal is not None and terminal is not sys.stdin:
+            terminal.close()
 
 
 def safe_name(name):
@@ -195,6 +233,9 @@ def main():
     choice.add_argument("--rollback", help="activate an already installed version")
     parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/w4ve")
     parser.add_argument("--bin-dir", type=Path, default=default_bin_dir())
+    parser.add_argument('--setup', choices=('create', 'adopt', 'none'), help='choose the first-step action without a menu')
+    parser.add_argument('--server-dir', help='folder to initialize')
+    parser.add_argument('--no-path', action='store_true', help='keep shell profiles unchanged (for self-update)')
     args = parser.parse_args()
     try:
         if args.archive:
@@ -206,8 +247,9 @@ def main():
             verified_release(release, args.rollback)
             command = activate(release, args.bin_dir)
         print("W4VE installed: %s" % command)
-        setup_path(command)
-        return 0
+        if not args.no_path:
+            setup_path(command)
+        return first_steps(command, setup=args.setup, server_dir=args.server_dir)
     except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
         print("W4VE installation refused: %s" % exc, file=sys.stderr)
         return 1
