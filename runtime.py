@@ -335,17 +335,28 @@ class Watched:
             if self.env:
                 environment = dict(os.environ)
                 environment.update(self.env)
-            self.proc = subprocess.Popen(
-                self.command,
-                cwd=str(self.cwd),
-                env=environment,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                bufsize=1,
-                universal_newlines=True,
-                start_new_session=True,   # its own process group, on purpose
-            )
+            try:
+                self.proc = subprocess.Popen(
+                    self.command,
+                    cwd=str(self.cwd),
+                    env=environment,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    bufsize=1,
+                    universal_newlines=True,
+                    start_new_session=True,   # its own process group, on purpose
+                )
+            except FileNotFoundError:
+                # A machine without Java is the usual first server; say what to
+                # install instead of a Python traceback.
+                program = self.command[0] if self.command else "?"
+                self._become("stopped", "%s not found" % program)
+                if os.path.basename(program) == "java":
+                    return False, ("Java is not installed (or not on PATH), and Minecraft needs it. "
+                                   "Install Java 21, for example `sudo apt install openjdk-21-jre-headless`, "
+                                   "then run `w4ve run` again")
+                return False, "%s cannot start: %s was not found" % (self.name, program)
             self.stdin = self.proc.stdin
             self.stdout = self.proc.stdout
             self.pid = self.proc.pid
@@ -1646,7 +1657,11 @@ class Guardian:
         if not inherited:
             got_it, holder = self.claim()
             if not got_it:
-                return 1, "another guardian holds this server (pid %s)" % (holder or "?")
+                # Usually the guardian of an earlier `w4ve run` that is still
+                # up after `w4ve stop`: it is waiting, not stuck.
+                return 1, ("W4VE is already watching this server (guardian pid %s). "
+                           "Start Minecraft with `w4ve start`; `w4ve status` shows how it is."
+                           % (holder or "?"))
 
         def bye(signum, _frame):
             self.log("got %s" % signal.Signals(signum).name)
@@ -1683,6 +1698,12 @@ class Guardian:
                 # piece declaring one is that nobody has to remember it.
                 ok, message = proc.start()
                 self.log(message)
+                if not ok and name == "server" and proc.proc is None:
+                    # The server could not even be launched (no Java, say):
+                    # waiting forever would look like it is about to start.
+                    self.snapshot()
+                    self.release()
+                    return 1, message
 
         # After the server is started, not before: a plugin's `on_load` is
         # allowed to ask whether the server is running, and the honest answer
