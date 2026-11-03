@@ -22,6 +22,9 @@ SPEC = {"audience": "wavechat", "enabled_setting": "native_chat", "url_setting":
         "resources": [{"id": "channel:general", "name": "General", "operations": ["chat.read", "chat.publish"]}]}
 
 
+FAKE_TOKEN = 'MTA' + 'x' * 21 + '.GhIjKl.' + 'y' * 30  # shaped like a Discord token, not one
+
+
 class PairingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -128,7 +131,7 @@ class PairingTests(unittest.TestCase):
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err), mock.patch('discover.discord_me', return_value={'id': 'fixture'}):
             result = w4ve.main(["--dir", str(self.root), "configure", "wavechat-server",
-                                "--set", "public_url=https://chat.example.test", "--set", "discord_token=x"])
+                                "--set", "public_url=https://chat.example.test", "--set", "discord_token=" + FAKE_TOKEN])
         self.assertEqual(result, 1)
         self.assertIn("discord_channel", out.getvalue() + err.getvalue())
         self.assertFalse((self.root / "server/config/wavechat/w4ve-identity.json").exists())
