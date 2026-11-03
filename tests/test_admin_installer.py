@@ -25,9 +25,18 @@ class InstallerExperienceTests(unittest.TestCase):
         with mock.patch.object(sys, 'stdin', stream), mock.patch.object(install.subprocess, 'run') as run, contextlib.redirect_stdout(io.StringIO()) as out:
             run.return_value.returncode = 0
             self.assertEqual(install.first_steps(Path('/fixture/bin/w4ve')), 0)
-        self.assertIn('2) Use an existing server', out.getvalue())
+        self.assertIn('2) Use a server I already have', out.getvalue())
         self.assertEqual(run.call_args.args[0], [str(Path('/fixture/bin/w4ve')), '--dir', 'my server', 'init', '--create'])
         self.assertIn('--create', out.getvalue())
+
+    def test_enter_creates_a_new_server_in_home(self):
+        stream = io.StringIO('\n\n')
+        stream.isatty = lambda: True
+        with mock.patch.object(sys, 'stdin', stream), mock.patch.object(install.subprocess, 'run') as run, contextlib.redirect_stdout(io.StringIO()):
+            run.return_value.returncode = 0
+            self.assertEqual(install.first_steps(Path('/fixture/bin/w4ve')), 0)
+        self.assertEqual(run.call_args.args[0][-2:], ['init', '--create'])
+        self.assertEqual(run.call_args.args[0][2], str(Path('~/server').expanduser()))
 
     def test_reuses_user_writable_bin_already_on_path(self):
         with tempfile.TemporaryDirectory() as directory:

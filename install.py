@@ -111,20 +111,26 @@ def first_steps(command, *, setup=None, server_dir=None):
             sys.stdout.flush()
             return terminal.readline().strip() if terminal else ''
         if setup is None:
-            output('1) Create a server: w4ve init --create')
-            output('2) Use an existing server: w4ve init')
-            output('3) Finish: leave server setup for later')
-            prompt = view.prompt('Choose your next step', '3', 'Make a world now, or come back when you are ready.') if view else 'Choose [3]: '
+            # Enter does what most people came for: a new server.
+            dim = (lambda text: ui.Style.paint(text, ui.Palette.dim)) if ui else (lambda text: text)
+            output('What do you want to do?')
+            output('  1) Create a new server')
+            output(dim('     A Fabric server ready to play. I ask for the version and the folder.'))
+            output('  2) Use a server I already have')
+            output(dim('     I look at the folder you give me and show the plan. Nothing changes without your yes.'))
+            output('  3) Nothing for now')
+            output(dim('     Later: w4ve init'))
+            prompt = view.prompt('', '1') if view else 'Choose [1]: '
             choice = answer(prompt)
             while choice not in ('', '1', '2', '3'):
                 output(view.mark('bad', 'Choose 1, 2 or 3; that option does not exist.') if view else 'Choose 1, 2 or 3.')
                 choice = answer(prompt)
-            setup = {'1': 'create', '2': 'adopt'}.get(choice, 'none')
+            setup = {'': 'create', '1': 'create', '2': 'adopt'}.get(choice, 'none')
         if setup == 'none':
             if view:
                 view.card('W4VE installed', 'w4ve init')
             return 0
-        folder = server_dir or answer(view.prompt('Server folder', './server', 'Your world and server files will stay here.') if view else 'Server folder [./server]: ') or './server'
+        folder = server_dir or answer(view.prompt('Server folder', '~/server', 'Any path; it is created if it does not exist.') if view else 'Server folder [~/server]: ') or '~/server'
         argv = [str(command), '--dir', str(Path(folder).expanduser()), 'init']
         if setup == 'create':
             argv.append('--create')
