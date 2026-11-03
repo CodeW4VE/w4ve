@@ -32,7 +32,12 @@ class ConnectionIdentityTests(unittest.TestCase):
     def test_old_database_sessions_remain_legacy_after_additive_upgrade(self):
         token = self.authority.create_session(proof(self.secret), "wavechat")["token"]
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("ALTER TABLE identity_sessions DROP COLUMN connection")
+            # Recreate the actual legacy schema. DROP COLUMN itself requires
+            # SQLite 3.35, newer than several supported Linux hosts provide.
+            db.execute('ALTER TABLE identity_sessions RENAME TO sessions_with_connection')
+            db.execute('CREATE TABLE identity_sessions (digest TEXT PRIMARY KEY, community TEXT NOT NULL, instance TEXT NOT NULL, subject TEXT NOT NULL, name TEXT NOT NULL, audience TEXT NOT NULL, expires INTEGER NOT NULL)')
+            db.execute('INSERT INTO identity_sessions SELECT digest,community,instance,subject,name,audience,expires FROM sessions_with_connection')
+            db.execute('DROP TABLE sessions_with_connection')
         reopened = Authority(self.path, clock=lambda: 1000)
         self.assertEqual(reopened.inspect(token, "wavechat")["connection"], "")
 
