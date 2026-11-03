@@ -15,6 +15,10 @@ def main(argv):
     root = argv[0]
     rest = argv[1:]
     take_over = False
+    restart = 'never'
+    if rest and rest[0] == '--restart-on-failure':
+        restart = 'on-failure'
+        rest = rest[1:]
     if rest and rest[0] == "--take-over":
         take_over = True
         rest = rest[1:]
@@ -34,7 +38,7 @@ def main(argv):
     guardian = runtime.Guardian(root)
     if rest:
         guardian.add_server(rest, root, flavor="fabric", stop_grace=3,
-                            restart="never")
+                            restart=restart)
     for name, command in services:
         guardian.add_service(name, command, root, restart="on-failure")
     code, message = guardian.run(start_now=bool(rest), take_over=take_over)
