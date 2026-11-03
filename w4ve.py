@@ -1888,7 +1888,10 @@ def cmd_install(args, index):
         if len(packages) != len(args.ids) or args.profile:
             problem("install a .w4ve package on its own, not mixed with catalog ids")
             return 2
-        return install_packages(server, packages, args)
+        result = install_packages(server, packages, args)
+        if not result:
+            installation_card(Server(server.root), args)
+        return result
     targets = list(args.ids)
     if args.profile:
         profile = index["profiles"].get(args.profile)
@@ -1922,11 +1925,14 @@ def cmd_install(args, index):
 
     changed = 0
     installed = []
-    for pid, version in wanted.items():
+    for number, (pid, version) in enumerate(wanted.items(), 1):
         try:
-            did, message = install_one(server, index, pid, version,
-                                       args.file if len(wanted) == 1 else None,
-                                       dry_run=args.dry_run)
+            with task(('Checking ' if args.dry_run else 'Installing ') + pid,
+                      number, len(wanted)) as progress:
+                did, message = install_one(server, index, pid, version,
+                                           args.file if len(wanted) == 1 else None,
+                                           dry_run=args.dry_run)
+                progress.update(100)
         except SetupFailure as exc:
             problem(str(exc))
             return 1
@@ -1936,7 +1942,19 @@ def cmd_install(args, index):
         if did:
             installed.append(pid)
     offer_configure(server, installed, args, index)
-    return report_pending(server, changed, args)
+    result = report_pending(server, changed, args)
+    if not result:
+        installation_card(Server(server.root), args, changed)
+    return result
+
+
+def installation_card(server, args, changed=None):
+    if args.dry_run:
+        Output().card('Installation plan checked; no files changed', 'w4ve status')
+        return
+    missing = next((pid for pid in server.state['pieces'] if missing_settings(server, pid)), None)
+    command = f'w4ve configure {missing}' if missing else ('w4ve run' if server.pending else 'w4ve status')
+    Output().card('Package installation reviewed' if changed is None else f'{changed} pieces installed or updated', command)
 
 
 def offer_configure(server, pids, args, index):
