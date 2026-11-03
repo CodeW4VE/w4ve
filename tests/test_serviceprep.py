@@ -73,3 +73,25 @@ class PreparationTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MissingVenvTests(unittest.TestCase):
+    """Debian/Ubuntu: python3 without python3-venv. The admin gets the apt line."""
+
+    setUp = PreparationTests.setUp
+
+    def test_missing_venv_names_the_package_to_install(self):
+        real = subprocess.run
+
+        def without_venv(command, *args, **kwargs):
+            if command[1:3] == ['-m', 'venv']:
+                return subprocess.CompletedProcess(command, 1, '', 'The virtual environment was not created '
+                                                   'successfully because ensurepip is not available.')
+            return real(command, *args, **kwargs)
+
+        from unittest import mock
+        with mock.patch.object(serviceprep.subprocess, 'run', without_venv), \
+                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            with self.assertRaises(ValueError) as caught:
+                serviceprep.prepare(self.server, 'chat', wheelhouse=str(self.wheels), no_index=True)
+        self.assertIn('sudo apt install python3-venv', str(caught.exception))
