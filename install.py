@@ -14,7 +14,7 @@ import tempfile
 import types
 from pathlib import Path, PurePosixPath
 
-REQUIRED = {"terminalui.py", "w4ve.py", "runtime.py", "package.py", "worker.py", "api.py",
+REQUIRED = {"w4ve.py", "runtime.py", "package.py", "worker.py", "api.py",
             "piecesettings.py", "discover.py", "rcon.py", "pluginhost.py", "identity.py",
             "pairing.py", "gameevents.py", "serviceprep.py", "sourceprep.py", "httpprobe.py", "sdk/conformance.py", "sdk/python/w4ve_plugin/__init__.py",
             "mcdr/__init__.py"}
@@ -166,6 +166,14 @@ def validate_manifest(manifest):
     return manifest["version"]
 
 
+def validate_ui(files):
+    """New runtimes need the UI; releases from before this change can roll back."""
+    if 'terminalui.py' not in files and any(
+            re.search(rb'(?m)^\s*(?:from\s+terminalui\s+import|import\s+terminalui\b)', files.get(name, b''))
+            for name in ('w4ve.py', 'runtime.py')):
+        raise ValueError('incomplete runtime distribution: terminalui.py is required')
+
+
 def verified_release(release, expected_version=None):
     release = Path(release)
     if release.is_symlink() or release.parent.is_symlink():
@@ -184,6 +192,8 @@ def verified_release(release, expected_version=None):
             raise ValueError("installed release contains a symlink: %s" % name)
         if hashlib.sha256(candidate.read_bytes()).hexdigest() != digest:
             raise ValueError("installed release was modified: %s" % name)
+    if 'terminalui.py' not in manifest['files']:
+        validate_ui({name: (release / name).read_bytes() for name in ('w4ve.py', 'runtime.py')})
     return manifest
 
 
@@ -217,6 +227,7 @@ def read_archive(path):
     for name, data in files.items():
         if hashlib.sha256(data).hexdigest() != manifest["files"][name]:
             raise ValueError("hash mismatch: %s" % name)
+    validate_ui(files)
     return version, files, manifest
 
 
