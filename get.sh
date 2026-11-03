@@ -7,8 +7,8 @@
 # checks its SHA256, and hands it to install.py, which checks every file in
 # it again. It installs for this user only, needs no root, and touches
 # nothing outside ~/.local unless W4VE_PREFIX / W4VE_BIN say otherwise.
-# Your shell profile is left alone: if ~/.local/bin is not on PATH, it says
-# the line to add instead of adding it.
+# Reuse a writable directory on PATH when possible; otherwise save PATH in
+# the shell profile and print the command for the current parent shell.
 set -eu
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -58,6 +58,9 @@ with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
     if hashlib.sha256((work / archive).read_bytes()).hexdigest() != expected:
         sys.exit("%s does not match its SHA256. Nothing was installed." % archive)
     print("  checksum ok")
+    if not os.environ.get('W4VE_BIN'):
+        import runpy
+        bin_dir = runpy.run_path(str(work / 'install.py'))['default_bin_dir']()
     result = subprocess.run([sys.executable, str(work / "install.py"), "--archive",
                              str(work / archive), "--prefix", str(prefix),
                              "--bin-dir", str(bin_dir)])
@@ -69,9 +72,7 @@ with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
 on_path = str(bin_dir) in os.environ.get("PATH", "").split(os.pathsep)
 print()
 if not on_path:
-    print("Add this line to your ~/.profile (or ~/.bashrc), then open a new terminal:")
-    print('  export PATH="%s:$PATH"' % bin_dir)
-    print()
+    print('Run commands now with: %s' % (bin_dir / 'w4ve'))
 print("Then, in your server folder:")
 print("  w4ve init     look at it and set it up (or make a new server)")
 print("  w4ve run      start it and look after it")
