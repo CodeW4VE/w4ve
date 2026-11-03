@@ -32,8 +32,10 @@ def ensure_fabric_api(server):
         import urllib.parse
         query = urllib.parse.urlencode({'loaders': json.dumps(['fabric']), 'game_versions': json.dumps([server.mc])})
         versions = json.loads(w4ve.fetch('https://api.modrinth.com/v2/project/fabric-api/version?' + query))
+        if not isinstance(versions, list) or any(not isinstance(v, dict) for v in versions):
+            raise ValueError('Fabric API version service returned an invalid version list')
         files = [f for v in versions if v.get('version_type') == 'release'
-                 for f in v.get('files', []) if f.get('primary')]
+                 for f in v.get('files', []) if isinstance(f, dict) and f.get('primary')]
         if not files:
             raise ValueError(f'no stable Fabric API release for Minecraft {server.mc}')
         selected = files[0]

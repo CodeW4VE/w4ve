@@ -14,6 +14,15 @@ import w4ve
 
 
 class FabricDependencyTests(unittest.TestCase):
+    def test_malformed_version_service_is_a_clear_refusal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\nmc="1.21.1"\nkind="server"\n')
+            with mock.patch.object(w4ve, 'fetch', return_value='{"error":"unavailable"}'):
+                with self.assertRaisesRegex(ValueError, 'invalid version list'):
+                    sourceprep.ensure_fabric_api(w4ve.Server(root))
+            self.assertFalse((root / 'mods').exists())
+
     def test_download_is_filtered_verified_and_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
