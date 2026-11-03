@@ -33,6 +33,150 @@ def plain(text):
     return ANSI.sub('', str(text)).replace('\x1b', '').replace('\u2014', ',')
 
 
+# The person's language, from the system (LANG=es_CR.UTF-8 -> Spanish) or
+# W4VE_LANG=en|es. The catalog maps the English text, as the code writes it,
+# to Spanish; `{}` stands for whatever the code put there (a path, a version).
+# Anything missing stays in English, so a new message is never broken, only
+# untranslated. Commands (`w4ve run`) are never translated. Plain technical
+# Spanish with t\u00fa, like docs.w4ve.xyz.
+SPANISH = {
+    # installer
+    'What do you want to do?': '\u00bfQu\u00e9 quieres hacer?',
+    '  1) Create a new server': '  1) Crear un server nuevo',
+    '     A Fabric server ready to play. I ask for the version and the folder.':
+        '     Un server Fabric listo para jugar. Te pregunto la versi\u00f3n y la carpeta.',
+    '  2) Use a server I already have': '  2) Usar un server que ya tengo',
+    '     I look at the folder you give me and show the plan. Nothing changes without your yes.':
+        '     Miro la carpeta que me digas y te muestro el plan. Nada cambia sin tu s\u00ed.',
+    '  3) Nothing for now': '  3) Nada por ahora',
+    '     Later: {}': '     Despu\u00e9s: {}',
+    'Choose 1, 2 or 3; that option does not exist.': 'Elige 1, 2 o 3; esa opci\u00f3n no existe.',
+    'Server folder': 'Carpeta del server',
+    'Any path; it is created if it does not exist.': 'Cualquier ruta; si no existe, la creo.',
+    'Running: {}': 'Ejecutando: {}',
+    'W4VE installed': 'W4VE instalado',
+    'W4VE installed: {}': 'W4VE instalado: {}',
+    'Installing W4VE': 'Instalando W4VE',
+    'Activating the command': 'Activando el comando',
+    'PATH saved for future shells. For this shell, run: {}':
+        'PATH guardado para las terminales nuevas. En esta, ejecuta: {}',
+    'Available immediately by its full path: {}': 'Ya se puede usar con la ruta completa: {}',
+    # shared vocabulary
+    'Next step:': 'Siguiente paso:',
+    'empty': 'vac\u00edo',
+    'yes': 's\u00ed',
+    '1) Yes   2) No': '1) S\u00ed   2) No',
+    'choose 1 (yes) or 2 (no); this answer was not understood':
+        'elige 1 (s\u00ed) o 2 (no); no entend\u00ed esa respuesta',
+    'interrupted': 'interrumpido',
+    'Status': 'Estado',
+    'running': 'corriendo',
+    'stopped': 'apagado',
+    # plain `w4ve`
+    'No server here yet.': 'Todav\u00eda no hay un server aqu\u00ed.',
+    'a new Fabric server, step by step': 'un server Fabric nuevo, paso a paso',
+    'use a server you already have; shows the plan first': 'usar un server que ya tienes; primero muestra el plan',
+    'every command': 'todos los comandos',
+    'Once it exists, `w4ve run` starts it and `w4ve` shows how it is doing.':
+        'Cuando exista, `w4ve run` lo arranca y `w4ve` muestra c\u00f3mo va.',
+    # init
+    'Looking at {}': 'Revisando {}',
+    '  no Minecraft server here yet': '  todav\u00eda no hay un server de Minecraft aqu\u00ed',
+    'Make a new Fabric server here?': '\u00bfCreo un server Fabric nuevo aqu\u00ed?',
+    '1) Minecraft 1.21.1 (recommended)': '1) Minecraft 1.21.1 (recomendado)',
+    'Minecraft version or number (--mc)': 'Versi\u00f3n de Minecraft o n\u00famero (--mc)',
+    'choose 1, 2, or write a version such as 1.21.1': 'elige 1, 2 o escribe una versi\u00f3n como 1.21.1',
+    'Plan': 'Plan',
+    '  write w4ve.toml: Minecraft {}, game in {}': '  escribir w4ve.toml: Minecraft {}, juego en {}',
+    '  download the Fabric server launcher for Minecraft {} into {}':
+        '  bajar el lanzador del server Fabric para Minecraft {} en {}',
+    '  start it with {} GB of memory (--memory changes it)':
+        '  arrancarlo con {} GB de memoria (--memory lo cambia)',
+    '  write eula.txt, only if you accept the Minecraft EULA':
+        '  escribir eula.txt, solo si aceptas el EULA de Minecraft',
+    '  nothing is moved or deleted': '  no se mueve ni se borra nada',
+    'Go ahead?': '\u00bfSigo?',
+    'nothing was written': 'no se escribi\u00f3 nada',
+    'Minecraft needs you to accept its EULA: {}': 'Minecraft necesita que aceptes su EULA: {}',
+    'Do you accept the Minecraft EULA? Type yes or no': '\u00bfAceptas el EULA de Minecraft? Escribe s\u00ed o no',
+    'An explicit yes is needed to create your server.': 'Para crear el server hace falta un s\u00ed expl\u00edcito.',
+    'EULA not accepted. Enter does not accept it; type yes to accept or no to cancel.':
+        'EULA no aceptado. Enter no lo acepta; escribe s\u00ed para aceptar o no para cancelar.',
+    'Finding Fabric for Minecraft {}': 'Buscando Fabric para Minecraft {}',
+    'Downloading Fabric for Minecraft {}': 'Bajando Fabric para Minecraft {}',
+    'Saving server configuration': 'Guardando la configuraci\u00f3n del server',
+    '{} Fabric loader {} for Minecraft {}, in {}': '{} Fabric loader {} para Minecraft {}, en {}',
+    '{} wrote {}': '{} escrito {}',
+    'Server configuration saved': 'Configuraci\u00f3n del server guardada',
+    # run
+    'Starting the guardian in the background': 'Arrancando el guardi\u00e1n en segundo plano',
+    'Starting the guardian': 'Arrancando el guardi\u00e1n',
+    'Starting Minecraft': 'Arrancando Minecraft',
+    'Minecraft is ready. Connect to {}': 'Minecraft est\u00e1 listo. Con\u00e9ctate a {}',
+    'For a container or remote server, use the host/public address and its mapped port.':
+        'En un contenedor o un server remoto, usa la direcci\u00f3n p\u00fablica del host y su puerto mapeado.',
+    'Ctrl+C saves and stops the server.': 'Ctrl+C guarda y apaga el server.',
+    'Minecraft is ready for players': 'Minecraft est\u00e1 listo para jugar',
+    '`w4ve console` opens the console; `w4ve stop --guardian` turns everything off. Guardian output: {}':
+        '`w4ve console` abre la consola; `w4ve stop --guardian` apaga todo. Salida del guardi\u00e1n: {}',
+    'Stopped waiting; Minecraft keeps starting in the background.':
+        'Dej\u00e9 de esperar; Minecraft sigue arrancando en segundo plano.',
+    'Minecraft stopped while starting': 'Minecraft se apag\u00f3 mientras arrancaba',
+    '{} W4VE is already watching this server.': '{} W4VE ya est\u00e1 cuidando este server.',
+    'Saving and stopping everything': 'Guardando y apagando todo',
+    '{} Server and guardian stopped': '{} Server y guardi\u00e1n apagados',
+    'Guardian stopped': 'Guardi\u00e1n apagado',
+    '  Full detail: {}': '  Detalle completo: {}',
+    'w4ve hit an unexpected error: {}': 'w4ve tuvo un error inesperado: {}',
+    # configure
+    '  (required)': '  (obligatoria)',
+    '  (optional, Enter skips it)': '  (opcional, Enter la salta)',
+    '{} optional settings already have defaults that work': '{} opciones ya tienen valores que funcionan',
+    '{} optional setting already have defaults that work': '{} opci\u00f3n ya tiene un valor que funciona',
+    'Go through the optional ones now?': '\u00bfLas repasamos ahora?',
+    '    later: {}': '    despu\u00e9s: {}',
+    'this value is required; enter it to continue': 'este valor es obligatorio; escr\u00edbelo para seguir',
+    'That looks like a command or a path, not the value itself.':
+        'Eso parece un comando o una ruta, no el valor.',
+    'Read it from the file {}?': '\u00bfLo leo del archivo {}?',
+    '{} has no DNS record yet. Create an A record for {} pointing at this machine\'s public IP; '
+    'players cannot connect until it exists. You can keep this address and add the record later.':
+        '{} todav\u00eda no tiene registro DNS. Crea un registro A para {} que apunte a la IP p\u00fablica '
+        'de esta m\u00e1quina; los jugadores no pueden conectarse hasta que exista. Puedes dejar esta '
+        'direcci\u00f3n y crear el registro despu\u00e9s.',
+}
+_TEMPLATES = []
+
+
+def language():
+    chosen = os.environ.get('W4VE_LANG') or ''
+    if not chosen:
+        for name in ('LC_ALL', 'LC_MESSAGES', 'LANG'):
+            if os.environ.get(name):
+                chosen = os.environ[name]
+                break
+    return 'es' if chosen.lower().startswith('es') else 'en'
+
+
+def tr(text):
+    """`text` in the person's language, or as it is."""
+    if Style.machine or not isinstance(text, str) or language() != 'es' or not text.strip():
+        return text
+    found = SPANISH.get(text)
+    if found is not None:
+        return found
+    if not _TEMPLATES:
+        for english, spanish in SPANISH.items():
+            if '{}' in english:
+                pattern = '(.*?)'.join(re.escape(part) for part in english.split('{}'))
+                _TEMPLATES.append((re.compile(pattern + r'\Z', re.S), spanish))
+    for pattern, spanish in _TEMPLATES:
+        match = pattern.match(text)
+        if match:
+            return spanish.format(*match.groups())
+    return text
+
+
 def wave_lines():
     rows = []
     for indent, run, column, tail in WAVE:
@@ -48,6 +192,7 @@ class Style:
     @classmethod
     def paint(cls, text, code, stream=None):
         output = Output(stream)
+        text = tr(text)
         return f'\033[{code}m{text}\033[0m' if output.color else plain(text)
 
     @classmethod
@@ -129,11 +274,11 @@ class Output:
             progress = self.active.get(id(self.stream))
             if progress:
                 progress.finish()
-            self.stream.write(self.wrap(text) + '\n')
+            self.stream.write(self.wrap(tr(text)) + '\n')
             self.stream.flush()
 
     def mark(self, kind, text):
-        return Style.paint(self.symbol(kind) + ' ' + str(text), getattr(Palette, kind, Palette.title), self.stream)
+        return Style.paint(self.symbol(kind) + ' ' + str(tr(text)), getattr(Palette, kind, Palette.title), self.stream)
 
     def next(self, command):
         type(self).nexts += 1
@@ -159,7 +304,7 @@ class Output:
             self.write(Style.paint(title, Palette.question, self.stream))
         if help_text:
             self.write(Style.paint(help_text, Palette.dim, self.stream))
-        shown = 'empty' if default is None or default == '' else str(default)
+        shown = tr('empty') if default is None or default == '' else tr(str(default))
         return Style.paint(f'[{shown}] {self.symbol("step")} ', Palette.question, self.stream)
 
     def banner(self, version):
@@ -194,7 +339,7 @@ class Output:
 class Progress:
     def __init__(self, label, step=1, total=1, output=None):
         self.output = output or Output()
-        self.label = f'[{step}/{total}] {self.output.symbol("step")} {label}'
+        self.label = f'[{step}/{total}] {self.output.symbol("step")} {tr(label)}'
         self.previous = None
         self.columns = 0
 
