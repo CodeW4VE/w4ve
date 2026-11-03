@@ -2525,6 +2525,11 @@ def cmd_doctor(args, index):
         say()
         say(f"{len(problems)} problem{'s' if len(problems) != 1 else ''}, "
             f"{len(warnings)} warning{'s' if len(warnings) != 1 else ''}")
+    repairs = [command for line in problems + warnings
+               for command in re.findall(r'`(w4ve [^`]+)`', line)]
+    Output().card(f'{len(problems)} problems, {len(warnings)} warnings',
+                  repairs[0] if repairs else 'w4ve status',
+                  kind='bad' if problems else 'warn' if warnings else 'ok')
     return 1 if problems else 0
 
 
