@@ -84,6 +84,14 @@ class OutputTests(unittest.TestCase):
         self.assertIn('25%\nA useful diagnostic\n', plain(stream.getvalue()))
         self.assertNotIn(id(stream), Output.active)
 
+    def test_plain_progress_does_not_repeat_the_completion_line(self):
+        stream = io.StringIO()
+        progress = Progress('Download', output=Output(stream))
+        for percent in (0, 20, 50, 100, 100):
+            progress.update(percent)
+        self.assertEqual(len(stream.getvalue().splitlines()), 2)
+        self.assertEqual(stream.getvalue().count('100%'), 1)
+
     def test_no_long_dash_or_ansi_in_plain_output(self):
         stream = io.StringIO()
         Output(stream).write('Hello — \033[31mworld\033[0m')
