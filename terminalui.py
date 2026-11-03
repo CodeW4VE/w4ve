@@ -184,6 +184,8 @@ class Progress:
     def update(self, percent=None, detail=None):
         suffix = f' {min(100, max(0, percent)):3.0f}%' if percent is not None else (f' {detail}' if detail else '')
         text = self.label + suffix
+        if text == self.previous:
+            return
         # Interactive layout never truncates a word. Narrow terminals use
         # normal wrapped lines rather than trying to redraw multiple rows.
         redraw = self.output.color and len(plain(text)) <= self.output.width
