@@ -43,6 +43,7 @@ import contextlib
 import difflib
 import hashlib
 import io
+import ipaddress
 import json
 import math
 import os
@@ -57,6 +58,7 @@ import threading
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -3153,6 +3155,54 @@ def configured_answer(declaration, raw):
     return value
 
 
+def address_warnings(url, timeout=3.0):
+    """What will stop players from reaching a public address, said while it is typed.
+
+    Only warnings: plenty of people answer first and create the DNS record
+    after, so nothing here refuses the answer. It never asks a service on the
+    internet what this machine's IP is; it only looks the name up.
+    """
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ''
+    if not host or host == 'localhost' or host.endswith(('.localhost', '.test')):
+        return []
+    warnings = []
+    if parts.scheme == 'http':
+        warnings.append(f'This address is http, so chat travels unencrypted. '
+                        f'Use https://{host} once the certificate exists.')
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        found = [literal]
+    else:
+        result = []
+        lookup = threading.Thread(target=lambda: result.append(_lookup(host)), daemon=True)
+        lookup.start()
+        lookup.join(timeout)
+        if not result:
+            return warnings + [f'Looking up {host} took more than {timeout:g} s; '
+                               'check that this machine can resolve names.']
+        found = result[0]
+        if not found:
+            return warnings + [f'{host} has no DNS record yet. Create an A record for {host} '
+                               "pointing at this machine's public IP; players cannot connect "
+                               'until it exists. You can keep this address and add the record later.']
+    if all(ip.is_private or ip.is_loopback or ip.is_link_local for ip in found):
+        warnings.append(f'{host} points at {found[0]}, a private address that players outside '
+                        'your network cannot reach. Point it at the public IP of this machine.')
+    return warnings
+
+
+def _lookup(host):
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return []
+    return list(dict.fromkeys(ipaddress.ip_address(info[4][0].split('%')[0]) for info in infos))
+
+
 def feature_requirements(feature, values):
     if feature not in ('music', 'translation'):
         return []
@@ -3216,9 +3266,14 @@ def _ask_one(declaration, current, context, server, pid, args, position=''):
                 continue
             return current if current is not None else declaration.default
         try:
-            return configured_answer(declaration, answer)
+            value = configured_answer(declaration, answer)
         except module.SettingError as exc:
             problem(str(exc))
+            continue
+        if declaration.type == 'url' and value:
+            for warning in address_warnings(value):
+                note(warning)
+        return value
 
 
 def _pick_many(options, title, current):

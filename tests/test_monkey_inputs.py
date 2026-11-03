@@ -61,5 +61,41 @@ class RunnableHereCase(unittest.TestCase):
             self.assertEqual(w4ve.runnable_here(root, 'w4ve run'), '/home/a/.local/bin/w4ve run')
 
 
+class AddressWarningsCase(unittest.TestCase):
+    """The public address is checked while it is typed, never refused."""
+
+    def warnings(self, url, found):
+        from unittest import mock
+        with mock.patch.object(w4ve, '_lookup', return_value=[w4ve.ipaddress.ip_address(a) for a in found]):
+            return w4ve.address_warnings(url)
+
+    def test_a_name_without_dns_says_to_create_the_record(self):
+        (warning,) = self.warnings('https://chat.example.com', [])
+        self.assertIn('no DNS record yet', warning)
+        self.assertIn('A record for chat.example.com', warning)
+
+    def test_a_private_address_is_unreachable_from_outside(self):
+        (warning,) = self.warnings('https://chat.example.com', ['192.168.1.20'])
+        self.assertIn('private address', warning)
+
+    def test_a_public_https_address_is_quiet(self):
+        self.assertEqual(self.warnings('https://chat.example.com', ['8.8.8.8']), [])
+
+    def test_http_is_unencrypted(self):
+        (warning,) = self.warnings('http://chat.example.com', ['8.8.8.8'])
+        self.assertIn('https://chat.example.com', warning)
+
+    def test_local_test_hosts_are_not_checked(self):
+        self.assertEqual(w4ve.address_warnings('http://localhost:8080'), [])
+        self.assertEqual(w4ve.address_warnings('http://chat.test'), [])
+
+    def test_a_slow_lookup_does_not_hang_the_question(self):
+        import time
+        from unittest import mock
+        with mock.patch.object(w4ve, '_lookup', side_effect=lambda host: time.sleep(2) or []):
+            (warning,) = w4ve.address_warnings('https://chat.example.com', timeout=0.2)
+        self.assertIn('took more than', warning)
+
+
 if __name__ == '__main__':
     unittest.main()
