@@ -26,6 +26,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from terminalui import Output, Progress, plain
 
 try:
     import rcon as rcon_module
@@ -65,19 +66,21 @@ class ConsoleOutput:
     """Compact only successful launcher chatter; raw logs/events stay intact."""
     def __init__(self):
         self.libraries = 0
+        self.progress = None
 
     def write(self, name, line):
         if name == 'server' and re.match(r'^(?:Downloading|Unpacking|Extracting)\s+\S', line):
             self.libraries += 1
-            if sys.stdout.isatty():
-                print('\rPreparing Minecraft libraries: %d files' % self.libraries, end='', flush=True)
-            elif self.libraries == 1:
-                print('Preparing Minecraft libraries...', flush=True)
+            if self.progress is None:
+                self.progress = Progress('Preparing Minecraft libraries', 2, 3)
+            self.progress.update(detail='%d files' % self.libraries)
             return
         if self.libraries:
-            print(('\r' if sys.stdout.isatty() else '') + 'Minecraft libraries prepared: %d files' % self.libraries, flush=True)
+            self.progress.finish()
+            Output().write('Minecraft libraries processed: %d files' % self.libraries)
             self.libraries = 0
-        print(line if name == 'server' else '[%s] %s' % (name, line), flush=True)
+            self.progress = None
+        Output().write(plain(line if name == 'server' else '[%s] %s' % (name, line)))
 
 
 def now():
@@ -941,7 +944,8 @@ class Guardian:
         with open(str(self.journal), "a") as fh:
             fh.write(line)
         if self.echo and text.startswith('server:') and any(word in text for word in ('-> crashed', 'restarting', 'not restarting')):
-            print('[w4ve] ' + text, file=sys.stderr, flush=True)
+            output = Output(sys.stderr)
+            output.write(output.mark('bad' if '-> crashed' in text else 'warn', '[w4ve] ' + text))
 
     # ------------------------------------------------------------------ state
 
