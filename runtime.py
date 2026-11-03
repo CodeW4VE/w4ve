@@ -1642,7 +1642,7 @@ class Guardian:
                 inherited = [name for name, proc in self.watched.items()
                              if proc.owned and proc.stdin]
             else:
-                print(message, flush=True)
+                Output().write(message)
         if not inherited:
             got_it, holder = self.claim()
             if not got_it:
