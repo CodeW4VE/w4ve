@@ -3317,7 +3317,13 @@ def prepare_configured_piece(server, pid, args):
             if result:
                 return result
         server = Server(server.root)
-    if server.settings_of(pid).get('capture_game_chat') is True:
+    values = server.settings_of(pid)
+    if pid == 'wavechat-server':
+        options = {key: values[key] for key in ('require_link', 'link_discord_url') if key in values}
+        if options:
+            from pairing import contained
+            _companion_settings(contained(server.root / server.game_dir, COMPANION_CONFIG), options=options)
+    if values.get('capture_game_chat') is True:
         say('Preparing public chat capture: w4ve source prepare --chat --yes')
         result = cmd_source(argparse.Namespace(action='prepare', dir=str(server.root),
             bridge_file=None, fabric_api=None, chat=True, retention=None, java=None,
@@ -4738,14 +4744,15 @@ IDENTITY_FILE = "config/wavechat/w4ve-identity.json"
 COMPANION_CONFIG = "config/wavechat/wavechat-server.json"
 
 
-def _companion_settings(path, channel):
+def _companion_settings(path, channel=None, *, options=None):
     """Turn on receiving and publishing in the companion's own config.
 
     The companion writes that file once with comments in it and never again,
     so it belongs to whoever edits it: only these two values are changed, in
     place, and everything else (comments included) stays as it was.
     """
-    wanted = {"native_relay": "true", "native_capture_channel": json.dumps(channel)}
+    wanted = {"native_relay": "true", "native_capture_channel": json.dumps(channel)} if channel is not None else {}
+    wanted.update({key: json.dumps(value) for key, value in (options or {}).items()})
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         body = ",\n".join(f'  "{key}": {value}' for key, value in wanted.items())

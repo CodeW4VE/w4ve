@@ -14,6 +14,22 @@ import w4ve
 
 
 class AutomaticSetupTests(unittest.TestCase):
+    def test_required_link_setting_reaches_the_companion_and_preserves_other_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\nkind="server"\n[settings.wavechat-server]\nrequire_link=true\nlink_discord_url="https://discord.gg/fixture"\n')
+            path = root / w4ve.COMPANION_CONFIG
+            path.parent.mkdir(parents=True)
+            path.write_text('{\n// keep my comment\n"check_replies":true\n}')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(w4ve.prepare_configured_piece(w4ve.Server(root), 'wavechat-server', argparse.Namespace()), 0)
+            text = path.read_text()
+            self.assertIn('// keep my comment', text)
+            values = w4ve._read_lenient_json(path)
+            self.assertTrue(values['require_link'])
+            self.assertTrue(values['check_replies'])
+            self.assertEqual(values['link_discord_url'], 'https://discord.gg/fixture')
+
     def test_setup_prepares_companion_and_proxy_snippet_once(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
