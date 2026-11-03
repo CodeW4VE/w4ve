@@ -3072,7 +3072,8 @@ def cmd_configure(args, index):
             problem("still missing: " + ", ".join(d.name for d in still))
             say(Out.dim(f"  set them with `w4ve configure {pid} --set name=value`; nothing was paired yet"))
             return 1
-        return _configure_pairing(server, pid, entry)
+        paired = _configure_pairing(server, pid, entry)
+        return paired or prepare_configured_piece(Server(server.root), pid, args)
 
     # An application id in the manifest means the piece can print its own
     # invite link, which is the step people get wrong when they do it by hand.
@@ -3118,8 +3119,26 @@ def cmd_configure(args, index):
     paired = _configure_pairing(server, pid, entry)
     if paired:
         return paired
+    prepared = prepare_configured_piece(Server(server.root), pid, args)
+    if prepared:
+        return prepared
     for line in (entry.get("guide") or []):
         say(f"  {line}")
+    return 0
+
+
+def prepare_configured_piece(server, pid, args):
+    """Complete the local setup authorized by the selected settings."""
+    if getattr(args, 'dry_run', False):
+        return 0
+    if server.settings_of(pid).get('capture_game_chat') is True:
+        say('Preparing public chat capture: w4ve source prepare --chat --yes')
+        result = cmd_source(argparse.Namespace(action='prepare', dir=str(server.root),
+            bridge_file=None, fabric_api=None, chat=True, retention=None, java=None,
+            dry_run=False, yes=True), None)
+        if result:
+            problem('chat capture is not ready; repair with `w4ve source prepare --chat`')
+            return result
     return 0
 
 
@@ -3577,6 +3596,8 @@ def finish_install(server, pid, args):
             return
     if missing:
         say(Out.warn(f"    not configured yet: `w4ve configure {pid}`"))
+    elif not args.dry_run:
+        prepare_configured_piece(Server(server.root), pid, args)
     for line in entry.get("guide") or []:
         say(f"    {line}")
 
