@@ -5932,7 +5932,7 @@ def cmd_source(args, index):
         return 1
 
 
-def show_connection(server):
+def show_connection(server, foreground=True):
     properties = {}
     try:
         for line in (server.root / server.game_dir / 'server.properties').read_text(encoding='utf-8').splitlines():
@@ -5952,8 +5952,9 @@ def show_connection(server):
     port = properties.get('server-port') or '25565'
     say(Output().mark('ok', f"Minecraft is ready. Connect to {address}:{port}"))
     say('For a container or remote server, use the host/public address and its mapped port.')
-    say(Out.dim('Ctrl+C saves and stops the server.'))
-    Output().card('Minecraft is ready for players', 'w4ve status')
+    if foreground:
+        say(Out.dim('Ctrl+C saves and stops the server.'))
+        Output().card('Minecraft is ready for players', 'w4ve status')
 
 
 def cmd_run(args, index):
@@ -5975,7 +5976,11 @@ def cmd_run(args, index):
             note('add `start = "java -Xms4G -Xmx4G -jar fabric-server-launch.jar nogui"` '
                  "under [server]")
             return 2
-    if getattr(args, 'background', False):
+    # A person at a terminal gets it back; Docker, systemd and scripts have no
+    # terminal and keep the guardian in the foreground, as they always did.
+    interactive = sys.stdin.isatty() and sys.stdout.isatty() and os.name == 'posix'
+    if getattr(args, 'background', False) or (
+            interactive and not getattr(args, 'here', False) and not args.take_over and not args.quiet):
         return run_in_background(server, rt, args)
     guardian.echo = not args.quiet
     if not args.quiet:
@@ -5992,7 +5997,8 @@ def cmd_run(args, index):
             progress.update(100)
             progress.finish()
         guardian.on_server_ready = ready_notice
-    say(Out.dim(f"guardian for {server.root.name}, Ctrl-C stops the server"))
+    say(Out.dim(f"guardian for {server.root.name}, Ctrl-C stops the server"
+                + (" (`w4ve run` alone gives the terminal back)" if interactive else "")))
     progress = Progress('Starting the guardian', 1, 3)
     progress.update(0)
     progress.finish()
@@ -6098,7 +6104,7 @@ def run_in_background(server, rt, args, wait=300):
         else:
             progress.update(100)
             progress.finish()
-            show_connection(server)
+            show_connection(server, foreground=False)
     show_status_board(Server(server.root), rt=rt)
     say(Out.dim(f'`w4ve console` opens the console; `w4ve stop --guardian` turns everything off. '
                 f'Guardian output: {shown}'))
@@ -6144,7 +6150,7 @@ def cmd_stop(args, index):
             problem(f"the guardian is still up after {args.grace + 60} s")
             return 1
         say(f"{Out.sym('ok')} Server and guardian stopped")
-        Output().then('w4ve run --background')
+        Output().then('w4ve run')
         return 0
     if client.connected():
         reply = client.call({"cmd": "stop", "process": args.process,
@@ -6595,7 +6601,9 @@ def build_parser():
                      help="do not echo the server console here")
     run.add_argument("--background", "-b", action="store_true",
                      help="start the guardian on its own and give the terminal back "
-                          "once Minecraft is up (Linux and macOS)")
+                          "once Minecraft is up; the default at a terminal (Linux and macOS)")
+    run.add_argument("--here", action="store_true",
+                     help="stay in this terminal with the live console; Ctrl-C stops everything")
     run.add_argument("--take-over", action="store_true",
                      help="take the running server, console and all, from the "
                           "guardian that has it, without restarting it")
