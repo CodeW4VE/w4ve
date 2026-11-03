@@ -90,6 +90,18 @@ class CliAppearanceTests(unittest.TestCase):
             w4ve._show_settings(None, 'demo', [declaration], {})
         self.assertIn(declaration.help, stream.getvalue())
 
+    def test_status_table_content_and_alignment_at_all_widths(self):
+        from terminalui import Output
+        rows = [{'name': 'Guardian', 'ok': True, 'detail': 'running', 'repair': ''},
+                {'name': 'Minecraft', 'ok': False, 'detail': 'stopped', 'repair': 'w4ve run'}]
+        for width in (60, 80, 120):
+            with contextlib.redirect_stdout(io.StringIO()) as stream:
+                Output(width=width).table(rows)
+            lines = stream.getvalue().splitlines()
+            self.assertEqual(lines[0].index('running'), lines[1].index('stopped'))
+            self.assertTrue(all(len(line) <= width for line in lines))
+            self.assertIn('w4ve run', lines[-1])
+
 
 if __name__ == '__main__':
     unittest.main()

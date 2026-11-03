@@ -22,8 +22,8 @@ class StatusBoardTests(unittest.TestCase):
             processes[0]['ready'] = None
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 w4ve.show_status_board(server, processes=processes, guardian=True)
-            self.assertIn('[OK] Guardian', out.getvalue())
-            self.assertIn('[FAIL] Minecraft', out.getvalue())
+            self.assertIn('\u2713 Guardian', out.getvalue())
+            self.assertIn('\u2717 Minecraft', out.getvalue())
             self.assertIn('w4ve start', out.getvalue())
 
 

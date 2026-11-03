@@ -75,6 +75,7 @@ class Style:
 class Output:
     lock = threading.RLock()
     active = {}
+    cards = 0
 
     def __init__(self, stream=None, width=None):
         self.stream = stream if stream is not None else sys.stdout
@@ -130,9 +131,10 @@ class Output:
     def next(self, command):
         self.write(Style.paint(self.symbol('next') + ' ' + command, Palette.title, self.stream))
 
-    def card(self, done, command):
+    def card(self, done, command, kind='ok'):
+        type(self).cards += 1
         self.write()
-        self.write(self.mark('ok', done))
+        self.write(self.mark(kind, done))
         self.write(Style.paint('Next step:', Palette.dim, self.stream))
         self.next(command)
 
@@ -160,7 +162,10 @@ class Output:
             if len(plain(name)) > width:
                 self.write('  ' + Style.paint(name, Palette.title, self.stream))
                 name = ''
-            self.write('  ' + self.mark('ok' if row['ok'] else 'bad', name.ljust(width) + '  ' + row['detail']))
+            kind = row.get('kind') or ('ok' if row['ok'] else 'bad')
+            mark = Style.paint(self.symbol(kind), getattr(Palette, kind), self.stream)
+            detail = Style.paint(row['detail'], Palette.dim, self.stream)
+            self.write('  ' + mark + ' ' + name.ljust(width) + '  ' + detail)
             if row.get('repair'):
                 self.next(row['repair'])
 

@@ -2190,12 +2190,14 @@ def cmd_status(args, index):
     say(Out.dim(f"  {server.config_path}"))
     say()
     rt = runtime_module()
-    show_status_board(server, rt=rt)
+    rows = show_status_board(server, rt=rt)
+    repair = next((row['repair'] for row in rows if row['repair']), 'w4ve doctor')
     entries = server.state["pieces"]
     if not entries:
         say("nothing installed yet. `w4ve install <piece>` adds one, `w4ve search <text>` finds it.")
+        Output().card('Server status checked', repair)
         return 0
-    width = max(len(pid) for pid in entries)
+    pieces = []
     for pid in sorted(entries):
         entry = entries[pid]
         piece = index["pieces"].get(pid, {})
@@ -2207,7 +2209,10 @@ def cmd_status(args, index):
             flag = (flag + "  " if flag else "") + Out.warn("waits for restart")
         if missing_settings(server, pid):
             flag = (flag + "  " if flag else "") + Out.warn("not configured")
-        say(f"  {pid.ljust(width)}  {entry['version']:<20} {flag}")
+        pieces.append({'name': pid, 'ok': not flag, 'kind': 'warn' if flag else 'ok',
+                       'detail': entry['version'] + ('  ' + plain(flag) if flag else '')})
+    say(Out.bold('Installed pieces'))
+    Output().table(pieces)
     pending = server.pending
     if pending:
         say()
@@ -2217,6 +2222,7 @@ def cmd_status(args, index):
         say()
         for pid in unconfigured:
             say(Out.warn(f"`w4ve configure {pid}` before it can run"))
+    Output().card('Server status checked', repair)
     return 0
 
 
@@ -2263,9 +2269,9 @@ def status_board(server, *, rt=None, processes=None, guardian=None):
 
 def show_status_board(server, *, rt=None, processes=None, guardian=None):
     say(Out.bold('Status'))
-    for row in status_board(server, rt=rt, processes=processes, guardian=guardian):
-        mark = Out.ok('[OK]') if row['ok'] else Out.bad('[FAIL]')
-        say(f"  {mark} {row['name']}: {row['detail']}" + (f" -> {row['repair']}" if row['repair'] else ''))
+    rows = status_board(server, rt=rt, processes=processes, guardian=guardian)
+    Output().table(rows)
+    return rows
 
 
 # Asked of the interpreter the service will really use. One process, both
