@@ -2094,8 +2094,7 @@ def report_pending(server, changed, args):
 
     restart = server.config.get("server", {}).get("restart")
     if not restart:
-        say(Out.dim("    no restart command in w4ve.toml, and no guardian "
-                    "running, so this one is yours"))
+        say(Out.dim('    Restart with `w4ve run`.'))
         return 0
     if args.yes or ask(f"run `{restart}` now?", default=False):
         result = subprocess.run(restart, shell=True)
