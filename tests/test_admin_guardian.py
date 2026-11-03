@@ -1,4 +1,6 @@
 import sys
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +11,16 @@ import runtime
 
 
 class CrashRecoveryTests(unittest.TestCase):
+    def test_launcher_progress_is_compact_and_failures_stay_visible(self):
+        output = runtime.ConsoleOutput()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            for number in range(100):
+                output.write('server', 'Unpacking library-%s.jar' % number)
+            output.write('server', 'ERROR: failed to download a library')
+        self.assertEqual(len(out.getvalue().splitlines()), 3)
+        self.assertIn('100 files', out.getvalue())
+        self.assertIn('ERROR: failed', out.getvalue())
+
     def test_killed_child_reports_cause_and_restarts(self):
         for code in (-9, 137):
             guardian = mock.Mock()
