@@ -2178,8 +2178,7 @@ def cmd_status(args, index):
     say(Out.dim(f"  {server.config_path}"))
     say()
     rt = runtime_module()
-    if rt is not None:
-        report_runtime(server, rt)
+    show_status_board(server, rt=rt)
     entries = server.state["pieces"]
     if not entries:
         say("nothing installed yet. `w4ve install <piece>` adds one, `w4ve search <text>` finds it.")
@@ -2207,6 +2206,54 @@ def cmd_status(args, index):
         for pid in unconfigured:
             say(Out.warn(f"`w4ve configure {pid}` before it can run"))
     return 0
+
+
+def status_board(server, *, rt=None, processes=None, guardian=None):
+    """Readiness evidence with a repair command on every failing row."""
+    if processes is None:
+        live = None
+        if rt is not None:
+            client = rt.Client(server.root)
+            live = client.call({'cmd': 'status'}) if client.connected() else None
+        guardian = bool(live and live.get('ok'))
+        processes = (live or {}).get('processes', [])
+    rows = []
+    def row(name, healthy, detail, repair):
+        rows.append({'name': name, 'ok': bool(healthy), 'detail': detail, 'repair': '' if healthy else repair})
+    row('Guardian', guardian, 'running' if guardian else 'stopped', 'w4ve run')
+    by_name = {p['name']: p for p in processes}
+    if (server.config.get('server') or {}).get('start'):
+        game = by_name.get('server', {})
+        ready = game.get('state') == 'running' and game.get('ready') is True
+        row('Minecraft', ready, game.get('state', 'stopped'), 'w4ve start' if guardian else 'w4ve run')
+    for pid in server.state['pieces']:
+        missing = missing_settings(server, pid)
+        row(pid + ' settings', not missing, 'configured' if not missing else 'missing answers', f'w4ve configure {pid}')
+        if (server.state['pieces'][pid]).get('pending_restart'):
+            row(pid + ' activation', False, 'waiting for restart', 'w4ve stop && w4ve start' if guardian else 'w4ve run')
+    for name, raw in (server.config.get('services') or {}).items():
+        process = by_name.get(name, {})
+        ready = process.get('state') == 'running' and process.get('ready') is True
+        owner = owner_of(server, 'services', name)
+        service, _ = with_answers(server, owner, raw)
+        if raw.get('python_requires'):
+            command = service.get('command') or []
+            interpreter = Path(command[0]) if command else Path('/missing')
+            prepared = interpreter.is_file() and (interpreter.parent.parent / 'preparation.json').is_file()
+            row(name + ' Python', prepared or ready, 'validated' if prepared or ready else 'needs preparation', f'w4ve prepare {name}')
+        repair = f'w4ve configure {owner}' if owner and missing_settings(server, owner) else (f'w4ve start {name}' if guardian else 'w4ve run')
+        row(name, ready, 'ready' if ready else process.get('state', 'stopped') + ' / not ready', repair)
+        if raw.get('diagnostic') and server.settings_of(owner).get('capture_game_chat') is True:
+            healthy = diagnose_service(server, name, raw, timeout=3) == 'healthy' if ready else False
+            row(name + ' chat capture', healthy, 'receiving' if healthy else 'unavailable', 'w4ve source prepare --chat')
+    return rows
+
+
+def show_status_board(server, *, rt=None, processes=None, guardian=None):
+    say(Out.bold('Status'))
+    for row in status_board(server, rt=rt, processes=processes, guardian=guardian):
+        mark = Out.ok('[OK]') if row['ok'] else Out.bad('[FAIL]')
+        say(f"  {mark} {row['name']}: {row['detail']}" + (f" -> {row['repair']}" if row['repair'] else ''))
 
 
 # Asked of the interpreter the service will really use. One process, both
@@ -5581,7 +5628,16 @@ def cmd_run(args, index):
             return 2
     guardian.echo = not args.quiet
     if not args.quiet:
-        guardian.on_server_ready = lambda: show_connection(server)
+        def ready_notice():
+            show_connection(server)
+            # Services may bind after Minecraft. Poll in this worker, never
+            # in the console reader; then show their observed readiness.
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline and any(p.ready is not True for name, p in guardian.watched.items() if name != 'server'):
+                if guardian.stopping.wait(.5):
+                    return
+            show_status_board(Server(server.root), processes=[p.status() for p in guardian.watched.values()], guardian=True)
+        guardian.on_server_ready = ready_notice
     say(Out.dim(f"guardian for {server.root.name}, Ctrl-C stops the server"))
 
     def console():
