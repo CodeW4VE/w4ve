@@ -71,6 +71,11 @@ class CliAppearanceTests(unittest.TestCase):
         self.assertTrue(all('[yes]' in prompt for prompt in prompts))
         self.assertIn('not understood', errors.getvalue())
 
+    def test_accented_spanish_yes_remains_supported(self):
+        with mock.patch.object(sys.stdin, 'isatty', return_value=True), \
+                mock.patch('builtins.input', return_value='sí'), contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(w4ve.ask('Share chat?', default=False))
+
     def test_multi_selection_rejects_zero_and_partial_answers(self):
         with mock.patch.object(w4ve, '_prompt', side_effect=['0,1', '1,99', '1,2']), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:

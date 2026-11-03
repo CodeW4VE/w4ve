@@ -161,7 +161,7 @@ def ask(question, default=False):
             return False
         if not answer:
             return default
-        if answer in ('1', 's', 'si', 's,', 'y', 'yes'):
+        if answer in ('1', 's', 'si', 'sí', 'y', 'yes'):
             return True
         if answer in ('2', 'n', 'no'):
             return False
