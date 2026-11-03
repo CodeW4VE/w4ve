@@ -63,6 +63,9 @@ def capture(destination, phase, width, color):
         def fresh_init():
             def download(url, dest, *args, **kwargs):
                 dest.write_bytes(b'fixture launcher, never executed')
+                state = getattr(w4ve, '_download_task', None)
+                if state and getattr(state, 'current', None):
+                    state.current.update(100)
                 return 'fixture-digest', None
             with mock.patch.object(w4ve, 'fabric_launcher_url', return_value=('https://fixture.test/launcher', '0.19.5')), mock.patch.object(w4ve, 'download', side_effect=download):
                 return w4ve.main(['--dir', str(root / 'new-server'), 'init', '--create', '--mc', '1.21.1', '--memory', '2', '--accept-eula', '-y'])
