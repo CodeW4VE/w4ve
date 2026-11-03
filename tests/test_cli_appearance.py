@@ -126,6 +126,12 @@ class CliAppearanceTests(unittest.TestCase):
             self.assertEqual(self.cli('http', 'nginx'), 0)
         self.assertEqual(stream.getvalue(), body + '\n')
 
+    def test_child_argv_cannot_overwrite_the_cli_command_identity(self):
+        args = w4ve.build_parser().parse_args(['exec-service', 'chat', '--', 'status'])
+        self.assertIsInstance(args.command, list)
+        self.assertEqual(args.cli_command, 'exec-service')
+        self.assertTrue(w4ve.machine_output(args))
+
 
 if __name__ == '__main__':
     unittest.main()

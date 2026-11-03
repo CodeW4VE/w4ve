@@ -128,7 +128,7 @@ class Verify(AServer):
         w4ve.write_backup_record(self.root, record)
         code, out = run(self.root, "verify", record["id"])
         self.assertEqual(code, 1)
-        self.assertIn("does not match its hash", out)
+        self.assertIn("does not match its hash", ' '.join(out.split()))
 
 
 class Restore(AServer):

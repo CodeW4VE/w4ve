@@ -310,7 +310,7 @@ class SelfUpdate(unittest.TestCase):
         self.assertTrue((prefix / "releases" / version / "w4ve.py").is_file())
         self.assertTrue((bin_dir / "w4ve").is_file())
         self.assertTrue((prefix / "install.py").is_file(), "kept for going back offline")
-        self.assertIn("--rollback 0.0.1", out)
+        self.assertIn("--rollback 0.0.1", ' '.join(out.split()))
 
 
 if __name__ == "__main__":
