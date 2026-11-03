@@ -4883,9 +4883,10 @@ def cmd_community(args, index):
             f"good once, for {minutes} minutes")
         say()
         say("On the new server, in its folder:")
-        say("  " + Out.bold(f"w4ve join {hub or '<this hub address>'} {invite['code']}"))
         say(Out.dim("  it joins this community, gets WaveChat, and is called "
                     f"`{args.name}` in /chat and in the labels"))
+        Output().card(f'One-time invitation ready for {args.name}',
+                      f"w4ve join {hub or '<this hub address>'} {invite['code']}")
         return 0
 
     try:
@@ -4906,8 +4907,7 @@ def cmd_community(args, index):
         mark = "" if row["enabled"] else Out.dim("  (switched off)")
         tag = f"[{row['label']}] {row['color']}"
         say(f"  {row['name']:<14} {tag}{mark}")
-    say(Out.dim("  `w4ve community invite <name>` adds another one; "
-                "`w4ve community color|label <server> <value>` changes how its lines look"))
+    Output().card('Community membership checked', 'w4ve community invite <name>')
     return 0
 
 
@@ -4938,6 +4938,7 @@ def _style_server(authority, community, servers, args):
         return 2
     say(f"{Out.ok('ok')}  {args.name}: {args.action} {args.value}")
     say(Out.dim("  the other servers pick it up within five minutes, or when they restart"))
+    Output().card(f'{args.name} {args.action} saved', 'w4ve community list')
     return 0
 
 
