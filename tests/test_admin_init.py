@@ -11,6 +11,13 @@ import w4ve
 
 
 class InitExperienceTests(unittest.TestCase):
+    def test_invalid_version_fails_before_any_download_or_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(w4ve, 'fabric_launcher_url') as fabric, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(w4ve.main(['--dir', directory, 'init', '--create', '--mc', 'y', '--accept-eula', '-y']), 2)
+            fabric.assert_not_called()
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
     def test_missing_folder_is_created_only_on_apply(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / 'new' / 'server'

@@ -1546,6 +1546,9 @@ def cmd_init(args, index):
     game = root / game_dir
     detected, how = detect_mc(game)
     mc = args.mc or detected
+    if mc and not re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,2}(?:\.[0-9]{1,2})?', mc):
+        problem(f'invalid Minecraft version {mc!r}; use --mc 1.21.1 or --mc 26.3')
+        return 2
     loader = detect_loader(game)
     mods = sorted(p.name for p in (game / "mods").glob("*.jar")) if (game / "mods").is_dir() else []
     plugins = sorted(p.name for p in (root / "plugins").iterdir()
@@ -1589,7 +1592,17 @@ def cmd_init(args, index):
         else:
             say(Out.dim("  `w4ve init --create --mc <version> --accept-eula` makes one"))
     if create and not mc:
-        mc = ask_text("Which Minecraft version?", default="1.21") if interactive else None
+        if interactive:
+            say('1) Minecraft 1.21.1 (recommended)')
+            say('2) Minecraft 26.3')
+            while True:
+                selected = ask_text('Minecraft version or number (--mc)', default='1')
+                mc = {'1': '1.21.1', '2': '26.3'}.get(selected, selected)
+                if re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,2}(?:\.[0-9]{1,2})?', mc):
+                    break
+                problem('choose 1, 2, or write a version such as 1.21.1')
+        else:
+            mc = None
         if not mc:
             problem("say which Minecraft version to make: --mc 1.21")
             return 2
