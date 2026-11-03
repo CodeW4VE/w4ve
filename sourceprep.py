@@ -11,6 +11,50 @@ import tempfile
 import zipfile
 
 
+def ensure_fabric_api(server):
+    """Install the hard dependency once, retaining an existing compatible jar."""
+    import w4ve
+    from pairing import contained
+    game = (server.root / server.game_dir).resolve()
+    found = [p for p in (game / 'mods').glob('*.jar')
+             if (w4ve.read_file_meta(p) or {}).get('id') == 'fabric-api']
+    if len(found) > 1:
+        raise ValueError('multiple Fabric API jars in mods/; keep one compatible version')
+    if found:
+        artifact(found[0], 'fabric-api', server.mc)
+        return found[0]
+    bundled = Path(__file__).resolve().parent / 'lib/fabric-api.jar'
+    try:
+        reviewed = artifact(bundled, 'fabric-api', server.mc)
+        data = bundled.read_bytes()
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        # Modrinth's version API filters by exact game version and loader.
+        import urllib.parse
+        query = urllib.parse.urlencode({'loaders': json.dumps(['fabric']), 'game_versions': json.dumps([server.mc])})
+        versions = json.loads(w4ve.fetch('https://api.modrinth.com/v2/project/fabric-api/version?' + query))
+        files = [f for v in versions if v.get('version_type') == 'release'
+                 for f in v.get('files', []) if f.get('primary')]
+        if not files:
+            raise ValueError(f'no stable Fabric API release for Minecraft {server.mc}')
+        selected = files[0]
+        url = selected['url']
+        if not url.startswith('https://cdn.modrinth.com/') or not selected.get('hashes', {}).get('sha512'):
+            raise ValueError('Fabric API download has no trusted URL/hash')
+        with tempfile.TemporaryDirectory(prefix='w4ve-fabric-api-') as directory:
+            source = Path(directory) / 'fabric-api.jar'
+            got, error = w4ve.download(url, source, selected['hashes'], quiet=True)
+            if got is None:
+                raise ValueError('Fabric API download failed: ' + str(error))
+            reviewed = artifact(source, 'fabric-api', server.mc)
+            data = source.read_bytes()
+    destination = contained(game, 'mods/fabric-api-' + reviewed['version'] + '.jar')
+    if destination.exists() or destination.is_symlink():
+        raise ValueError('Fabric API destination already exists; preserve it for review')
+    atomic_write(destination, data, 0o644, replace=False)
+    w4ve.say('added Fabric API ' + reviewed['version'] + ' to mods/ (verified)')
+    return destination
+
+
 def artifact(path, expected_id, minecraft):
     import w4ve
     path = Path(path)
@@ -95,8 +139,9 @@ def plan(server, *, bridge=None, fabric_api=None, chat=None, retention=None, jav
     if version.returncode or not major or int(major[1]) < 21:
         raise ValueError('the Fabric source requires a working Java21 or later')
     library = Path(__file__).resolve().parent / 'lib'
+    existing_api = [p for p in (game / 'mods').glob('*.jar') if (w4ve.read_file_meta(p) or {}).get('id') == 'fabric-api']
     artifacts = [artifact(bridge or library / 'w4ve-fabric-source.jar', 'w4ve-bridge', server.mc),
-                 artifact(fabric_api or library / 'fabric-api.jar', 'fabric-api', server.mc)]
+                 artifact(fabric_api or (existing_api[0] if len(existing_api) == 1 else library / 'fabric-api.jar'), 'fabric-api', server.mc)]
     loader = loader_version(game, start)
     for item in artifacts:
         if (w4ve.mod_declares_mc(item['java_range'], str(int(major[1]))) is not True

@@ -3570,6 +3570,9 @@ def install_packages(server, paths, args, report=True):
             remove_package(server, manifest.id, args, quiet=True,
                            keep_settings=True)
         try:
+            if manifest.id == 'wavechat-server':
+                import sourceprep
+                sourceprep.ensure_fabric_api(server)
             record = install.apply(actions)
             install.commit()
         except pkg.PackageError as exc:
@@ -3577,6 +3580,9 @@ def install_packages(server, paths, args, report=True):
             return 1
         except OSError as exc:
             problem(f"{manifest.id} was not installed, and nothing changed: {exc}")
+            return 1
+        except ValueError as exc:
+            problem(f'cannot install the Minecraft dependency: {exc}')
             return 1
         changed += 1
         server.set_pin(manifest.id, manifest.version)
@@ -4772,6 +4778,13 @@ def cmd_join(args, index):
         say(f"would join the community around {hub} with {code}, write {IDENTITY_FILE} "
             "and add WaveChat to mods/")
         return 0
+
+    try:
+        import sourceprep
+        sourceprep.ensure_fabric_api(server)
+    except (OSError, ValueError, KeyError) as exc:
+        problem(f'Fabric API is required before joining: {exc}')
+        return 1
 
     request = urllib.request.Request(hub + "/v2/community/join", method="POST",
                                      data=json.dumps({"code": code}).encode("utf-8"),
