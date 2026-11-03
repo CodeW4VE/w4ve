@@ -1,6 +1,9 @@
 import argparse
 import contextlib
 import io
+import json
+import tempfile
+import zipfile
 from pathlib import Path
 import sys
 import unittest
@@ -11,6 +14,26 @@ import w4ve
 
 
 class AutomaticSetupTests(unittest.TestCase):
+    def test_setup_prepares_companion_and_proxy_snippet_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\nkind="server"\nmc="1.21.1"\n[http.chat]\npath="/v2/"\nproxy="127.0.0.1:8792"\n')
+            client = root / 'w4ve/client/wavechat-5.0.0+1.21.jar'
+            client.parent.mkdir(parents=True)
+            with zipfile.ZipFile(client, 'w') as jar:
+                jar.writestr('fabric.mod.json', json.dumps({'id': 'wavechat', 'version': '5.0.0', 'environment': '*', 'depends': {'minecraft': '>=1.21 <1.21.2'}}))
+                jar.writestr('xyz/w4ve/wavemotes/server/IdentityBinding.class', b'fixture')
+            server = w4ve.Server(root)
+            entry = {'version': '1.1.0', 'source': 'package', 'files': {}}
+            server.state['pieces']['wavechat-server'] = entry
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                w4ve.setup_next_step(server, 'wavechat-server', entry)
+                w4ve.setup_next_step(server, 'wavechat-server', entry)
+            self.assertEqual(len(list((root / 'mods').glob('*.jar'))), 1)
+            self.assertEqual((root / 'mods' / client.name).read_bytes(), client.read_bytes())
+            self.assertTrue((root / 'w4ve/generated/wavechat-nginx.conf').is_file())
+            self.assertIn('Next: w4ve run', out.getvalue())
+
     def test_pending_restart_names_the_command_without_a_guardian(self):
         server = mock.Mock(pending=['wavechat-server'])
         server.config = {}

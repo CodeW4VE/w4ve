@@ -3282,8 +3282,7 @@ def cmd_configure(args, index):
     prepared = prepare_configured_piece(Server(server.root), pid, args)
     if prepared:
         return prepared
-    for line in (entry.get("guide") or []):
-        say(f"  {line}")
+    setup_next_step(Server(server.root), pid, entry)
     return 0
 
 
@@ -3327,6 +3326,44 @@ def prepare_configured_piece(server, pid, args):
             problem('chat capture is not ready; repair with `w4ve source prepare --chat`')
             return result
     return 0
+
+
+def setup_next_step(server, pid, entry):
+    if pid != 'wavechat-server':
+        for line in entry.get('guide') or []:
+            say('  ' + line)
+        return
+    from pairing import contained
+    import sourceprep
+    game = server.root / server.game_dir
+    existing = [p for p in (game / 'mods').glob('*.jar') if (read_file_meta(p) or {}).get('id') == 'wavechat']
+    if not existing:
+        for path in sorted((server.root / 'w4ve/client').glob('wavechat-*.jar')):
+            try:
+                selected = sourceprep.artifact(path, 'wavechat', server.mc)
+                with zipfile.ZipFile(path) as jar:
+                    jar.getinfo('xyz/w4ve/wavemotes/server/IdentityBinding.class')
+                destination = contained(game, 'mods/' + path.name)
+                sourceprep.atomic_write(destination, path.read_bytes(), 0o644, replace=False)
+                entry.setdefault('files', {})['mods/' + path.name] = selected['sha256']
+                entry['pending_restart'] = True
+                server.state['pieces'][pid] = entry
+                server.save_state()
+                say('Prepared the matching WaveChat server jar from the installed package.')
+                existing = [destination]
+                break
+            except (ValueError, OSError, KeyError, zipfile.BadZipFile):
+                continue
+    routes = http_routes(server)
+    if routes:
+        output = contained(server.root, 'w4ve/generated/wavechat-nginx.conf')
+        if not output.exists():
+            sourceprep.atomic_write(output, (render_nginx(server, routes) + '\n').encode(), 0o644, replace=False)
+        say(f'Prepared the web-server snippet: {output}')
+    if not existing:
+        say(f'Next: add the WaveChat jar for Minecraft {server.mc} to {game / "mods"}; this package did not contain a compatible server jar.')
+    else:
+        say('Next: w4ve run. When it is ready, w4ve status shows the next repair to make.')
 
 
 def _configure_pairing(server, pid, entry):
@@ -3805,8 +3842,8 @@ def finish_install(server, pid, args):
         say(Out.warn(f"    not configured yet: `w4ve configure {pid}`"))
     elif not args.dry_run:
         prepare_configured_piece(Server(server.root), pid, args)
-    for line in entry.get("guide") or []:
-        say(f"    {line}")
+    if not missing:
+        setup_next_step(Server(server.root), pid, entry)
 
 
 def remove_package(server, pid, args, quiet=False, keep_settings=False):
