@@ -14,6 +14,19 @@ import piecesettings
 
 
 class ConfigureExperienceTests(unittest.TestCase):
+    def test_missing_music_dependencies_offer_to_leave_it_off(self):
+        declaration = piecesettings.Declaration({'name': 'music', 'type': 'bool', 'default': False, 'help': 'Music'})
+        with mock.patch.object(w4ve, 'ask', side_effect=[True, True]), \
+                mock.patch.object(w4ve.shutil, 'which', return_value=None), \
+                mock.patch.object(w4ve.subprocess, 'run', return_value=mock.Mock(returncode=1)), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(w4ve._ask_one(declaration, None, {}, None, 'wavechat-server', None))
+
+    def test_translation_checks_the_selected_interpreter(self):
+        with mock.patch.object(w4ve.subprocess, 'run', return_value=mock.Mock(returncode=1)) as run:
+            self.assertEqual(w4ve.feature_requirements('translation', {'python_bin': '/chosen/python'}), ['Argos Translate'])
+        self.assertEqual(run.call_args.args[0][0], '/chosen/python')
+
     def test_optional_secret_can_be_cleared_but_required_cannot(self):
         optional = piecesettings.Declaration({'name': 'upload_secret', 'type': 'secret', 'required': False, 'help': 'Optional'})
         self.assertEqual(optional.coerce(''), '')
