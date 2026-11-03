@@ -12,6 +12,13 @@ import install
 
 
 class InstallerExperienceTests(unittest.TestCase):
+    def test_new_install_does_not_claim_existing_servers(self):
+        with mock.patch.object(sys, 'argv', ['install.py', '--archive', 'fixture.tar.gz']), \
+                mock.patch.object(install, 'install', return_value=Path('/fixture/bin/w4ve')), \
+                mock.patch.object(install, 'setup_path'), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(install.main(), 0)
+        self.assertNotIn('Existing server', out.getvalue())
+
     def test_reuses_user_writable_bin_already_on_path(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
