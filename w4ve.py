@@ -102,8 +102,10 @@ VERSION_TOKEN = re.compile(r"\d+\.\d+(?:\.\d+)?")
 # --------------------------------------------------------------------- banner
 
 # The CodeW4VE logo: a wave breaking, drawn in 4s. Each row is (indent, run, gap column, run).
-WAVE = ((6, 10, 0, 0), (2, 16, 0, 0), (1, 10, 16, 4), (0, 9, 19, 1), (0, 9, 0, 0),
-        (0, 10, 0, 0), (0, 13, 20, 2), (1, 21, 0, 0), (2, 19, 0, 0))
+# 14% narrower than the logo itself: terminal rows sit closer than the logo's, so the exact
+# copy looked squat. This keeps the logo's proportions on screen.
+WAVE = ((5, 9, 0, 0), (2, 13, 0, 0), (1, 8, 14, 3), (0, 8, 16, 1), (0, 8, 0, 0),
+        (0, 9, 0, 0), (0, 11, 17, 2), (1, 18, 0, 0), (2, 16, 0, 0))
 # Light at the crest, deeper at the base, like the logo. 24-bit first, 256 colours as fallback.
 WAVE_RGB = ((140, 214, 250), (128, 206, 248), (116, 198, 246), (104, 190, 244), (92, 180, 242),
             (80, 170, 240), (68, 160, 236), (58, 150, 232), (50, 140, 228))

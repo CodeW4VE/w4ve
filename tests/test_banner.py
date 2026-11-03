@@ -43,8 +43,8 @@ class BannerTest(unittest.TestCase):
     def test_shape_matches_the_logo(self):
         rows = w4ve.wave_lines()
         self.assertEqual(len(rows), 9)
-        self.assertEqual(rows[0], "      4444444444")
-        self.assertEqual(rows[3], "444444444          4")
+        self.assertEqual(rows[0], "     444444444")
+        self.assertEqual(rows[3], "44444444        4")
         self.assertTrue(all(set(r) <= {"4", " "} for r in rows))
 
 
