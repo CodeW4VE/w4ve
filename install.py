@@ -136,7 +136,7 @@ def first_steps(command, *, setup=None, server_dir=None):
             argv.append('--create')
         output('Running: ' + shlex.join(argv))
         return subprocess.run(argv, stdin=terminal or subprocess.DEVNULL,
-                              env={**os.environ, 'W4VE_BANNER_SHOWN': '1'}).returncode
+                              env={**os.environ, 'W4VE_BANNER_SHOWN': '1', 'W4VE_COMMAND': str(command)}).returncode
     finally:
         if terminal is not None and terminal is not sys.stdin:
             terminal.close()
