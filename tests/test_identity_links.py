@@ -42,6 +42,16 @@ class LinkTests(unittest.TestCase):
 
     # -------------------------------------------------------------- the two ways
 
+    def test_kicked_player_can_redeem_the_code_after_the_game_session_expires(self):
+        self.authority.SESSION_LIFETIME = 60
+        session = self.session()
+        code = self.authority.link_code_for_player(session, 'wavechat')['code']
+        self.now += 101
+        with self.assertRaises(IdentityDenied):
+            self.authority.link_status_player(session, 'wavechat')
+        self.authority.link_confirm_discord('alpha', code, '123', 'alice_dc')
+        self.assertTrue(self.authority.link_status_player(self.session(), 'wavechat')['linked'])
+
     def test_a_code_from_the_game_typed_in_discord_links_both(self):
         code = self.game_code()
         self.assertRegex(code, r"^[2-9A-Z]{3}-[2-9A-Z]{3}$")
