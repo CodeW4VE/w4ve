@@ -163,7 +163,7 @@ class InitMakesAServerOnlyWhenAsked(unittest.TestCase):
         self.assertEqual((self.root / w4ve.LAUNCHER).read_bytes(), b"launcher")
         self.assertIn("eula=true", (self.root / "eula.txt").read_text())
         text = (self.root / "w4ve.toml").read_text()
-        self.assertIn("-Xmx3G -jar fabric-server-launch.jar nogui", text)
+        self.assertIn("-Xms512M -Xmx3072M -jar fabric-server-launch.jar nogui", text)
         self.assertIn('java     = "21"', text)
 
     def test_fabric_unreachable_is_said_and_leaves_nothing_behind(self):

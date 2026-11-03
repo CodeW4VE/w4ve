@@ -1449,16 +1449,49 @@ def java_on_path():
 
 
 def suggested_memory():
-    """Gigabytes for -Xmx: half the machine, between 2 and 8."""
+    """Gigabytes for -Xmx, leaving space for native memory and the hub."""
+    limits = []
     try:
         with open("/proc/meminfo", encoding="utf-8") as handle:
             for line in handle:
                 if line.startswith("MemTotal:"):
-                    total = int(line.split()[1]) // (1024 * 1024)
-                    return max(2, min(8, total // 2))
+                    limits.append(int(line.split()[1]) * 1024)
     except (OSError, ValueError):
         pass
-    return 4
+    # Both unified cgroups and the memory controller on older hosts. Also
+    # resolve nested memberships: a service need not live at the mount root.
+    paths = [Path('/sys/fs/cgroup/memory.max'),
+             Path('/sys/fs/cgroup/memory/memory.limit_in_bytes')]
+    try:
+        for line in Path('/proc/self/cgroup').read_text().splitlines():
+            _, controllers, membership = line.split(':', 2)
+            relative = Path(membership.lstrip('/'))
+            if '..' in relative.parts:
+                continue
+            mount = Path('/sys/fs/cgroup') if not controllers else Path('/sys/fs/cgroup/memory')
+            if controllers and 'memory' not in controllers.split(','):
+                continue
+            current = mount / relative
+            while current == mount or mount in current.parents:
+                paths.append(current / ('memory.max' if not controllers else 'memory.limit_in_bytes'))
+                if current == mount:
+                    break
+                current = current.parent
+    except (OSError, ValueError):
+        pass
+    for path in paths:
+        try:
+            value = int(path.read_text().strip())
+            if 0 < value < (1 << 60):  # v1 unlimited sentinel; v2 uses "max"
+                limits.append(value)
+        except (OSError, ValueError):
+            pass
+    if not limits:
+        return 4
+    # Never round UP to two GiB in a small container. Fractions are valid JVM
+    # heap choices; render them as MiB when constructing the command below.
+    mib = min(8192, max(128, int(min(limits) / (1024 * 1024) * .60) // 128 * 128))
+    return mib / 1024
 
 
 def fabric_launcher_url(mc):
@@ -1556,7 +1589,8 @@ def cmd_init(args, index):
             return 2
     memory = getattr(args, "memory", None) or suggested_memory()
     if create:
-        start = f"java -Xms{memory}G -Xmx{memory}G -jar {LAUNCHER} nogui"
+        heap_mib = int(float(memory) * 1024)
+        start = f"java -Xms{min(512, heap_mib)}M -Xmx{heap_mib}M -jar {LAUNCHER} nogui"
     if not mc:
         mc = "1.21"
         note("could not tell the Minecraft version, writing 1.21: "
