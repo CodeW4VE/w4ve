@@ -208,6 +208,8 @@ class Declaration:
             return text
         text = str(value).strip()
         if not text:
+            if not self.required and self.type in ('secret', 'text', 'path'):
+                return ''
             raise SettingError("empty")
         if self.type == "url":
             if not text.startswith(("http://", "https://")):
