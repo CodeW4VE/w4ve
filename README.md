@@ -395,7 +395,9 @@ itself. This is [RFC-0001](docs/rfc/RFC-0001-guardian-y-propiedad-del-proceso.md
 and it needs `runtime.py` next to `w4ve.py`.
 
 ```sh
-w4ve run                        # start the server and watch it, in the foreground
+w4ve run                        # start the server and watch it; at a terminal it goes to
+                                # the background once Minecraft is up (--here stays)
+w4ve stop --guardian            # stop everything, the guardian too (Ctrl-C with --here)
 w4ve status                     # starting / running / stopped, and whether it is ready
 w4ve console                    # attach to the live console, detach without harm
 w4ve stop                       # tell it to save and wait, escalate only if it refuses
@@ -630,5 +632,7 @@ a line of this file quietly stops being true.
 | `W4VE_INDEX` | catalog path or URL (default: the published `index.json`) |
 | `W4VE_SERVER` | server folder, instead of looking upwards from the current one |
 | `NO_COLOR` | plain output |
+| `W4VE_LANG` | `en` or `es`; by default the system's (`LANG=es_*` speaks Spanish) |
+| `W4VE_DEBUG` | show the traceback of an unexpected error instead of only saving it under `w4ve/logs/` |
 
 MIT. Part of [W4VE](https://github.com/CodeW4VE), Ware 4 Vanilla Experience.
