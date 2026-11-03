@@ -67,6 +67,9 @@ class AnInviteAndAJoin(unittest.TestCase):
         (self.new_root / "w4ve").mkdir()
         (self.new_root / "w4ve.toml").write_text('[server]\nkind="server"\nmc="1.21"\ngame_dir="server"\n')
         (self.new_root / "w4ve/state.json").write_text('{"pieces": {}}')
+        fabric = mock.patch('sourceprep.ensure_fabric_api', return_value=self.new_root / 'server/mods/fabric-api.jar')
+        fabric.start()
+        self.addCleanup(fabric.stop)
 
     def community(self, action="list", name=None, value=None, **extra):
         return call(w4ve.cmd_community, self.hub_root, action=action, name=name, value=value,
