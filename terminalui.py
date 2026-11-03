@@ -203,10 +203,10 @@ class Progress:
         self.previous = text
 
     def finish(self):
-        if self.columns:
-            with self.output.lock:
+        with self.output.lock:
+            if self.columns:
                 self.output.stream.write('\n')
                 self.output.stream.flush()
-            self.columns = 0
-        if self.output.active.get(id(self.output.stream)) is self:
-            self.output.active.pop(id(self.output.stream), None)
+                self.columns = 0
+            if self.output.active.get(id(self.output.stream)) is self:
+                self.output.active.pop(id(self.output.stream), None)
