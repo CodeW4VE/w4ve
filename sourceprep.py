@@ -60,7 +60,21 @@ def loader_version(game, start):
             return matches[0][1]
         except (OSError, ValueError, KeyError, zipfile.BadZipFile):
             continue
-    raise ValueError('cannot verify the Fabric loader from the configured server launcher/libraries')
+    # The newer Fabric server launcher (the one `w4ve init --create` downloads) does not list the
+    # loader in its manifest: it fetches it on first start. Then the libraries folder is the
+    # evidence, as long as exactly one loader version is there.
+    loaders = game / 'libraries/net/fabricmc/fabric-loader'
+    versions = [p for p in loaders.iterdir() if p.is_dir()] if loaders.is_dir() else []
+    if len(versions) == 1:
+        try:
+            library = contained(game, f'libraries/net/fabricmc/fabric-loader/{versions[0].name}/fabric-loader-{versions[0].name}.jar')
+            with zipfile.ZipFile(library) as jar:
+                jar.getinfo('net/fabricmc/loader/impl/launch/server/FabricServerLauncher.class')
+            return versions[0].name
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            pass
+    raise ValueError('cannot verify the Fabric loader: start the server once with `w4ve run` so '
+                     'Fabric downloads it, then run this again')
 
 
 def plan(server, *, bridge=None, fabric_api=None, chat=None, retention=None, java=None):
