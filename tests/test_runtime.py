@@ -62,8 +62,10 @@ class GuardianCase(unittest.TestCase):
 
     # ------------------------------------------------------------- utilities
 
-    def guardian(self, *server_args, services=()):
+    def guardian(self, *server_args, services=(), restart=False):
         argv = [sys.executable, GUARD, str(self.root)]
+        if restart:
+            argv.append('--restart-on-failure')
         for name, command in services:
             argv += ["--service", name] + list(command) + ["--"]
         argv += ["--", sys.executable, FAKE] + list(server_args)
@@ -86,6 +88,20 @@ class GuardianCase(unittest.TestCase):
         return {}
 
     # ----------------------------------------------------------------- tests
+
+    def test_sigkill_is_reported_and_restarted_until_the_crash_budget(self):
+        _, client = self.guardian('--boot', '0.1', restart=True)
+        for attempt in range(3):
+            status = wait_for(lambda: (s if (s := self.server_status(client)).get('ready') is True else None))
+            self.assertTrue(status, 'server did not become ready for the next kill')
+            old_pid = status['pid']
+            os.kill(old_pid, signal.SIGKILL)
+            if attempt < 2:
+                self.assertTrue(wait_for(lambda: (s := self.server_status(client)).get('pid') not in (None, old_pid) and s.get('ready') is True))
+        stopped = wait_for(lambda: (s if (s := self.server_status(client)).get('give_up') and s.get('state') == 'crashed' else None))
+        self.assertTrue(stopped, 'crash loop did not stop')
+        self.assertEqual(stopped['exit_code'], -9)
+        self.assertIn('possible out-of-memory', (self.root / 'w4ve/run/journal.log').read_text())
 
     def test_start_reaches_running_and_ready(self):
         _, client = self.guardian("--boot", "0.4")
