@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-REQUIRED = {"w4ve.py", "runtime.py", "package.py", "worker.py", "api.py",
+REQUIRED = {"terminalui.py", "w4ve.py", "runtime.py", "package.py", "worker.py", "api.py",
             "piecesettings.py", "discover.py", "rcon.py", "pluginhost.py", "identity.py",
             "pairing.py", "gameevents.py", "serviceprep.py", "sourceprep.py", "httpprobe.py", "sdk/conformance.py", "sdk/python/w4ve_plugin/__init__.py",
             "mcdr/__init__.py"}

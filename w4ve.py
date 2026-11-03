@@ -101,105 +101,51 @@ JUNK_SUFFIXES = ("-sources.jar", "-dev.jar", "-javadoc.jar", "-api.jar",
 VERSION_TOKEN = re.compile(r"\d+\.\d+(?:\.\d+)?")
 
 
-# --------------------------------------------------------------------- banner
+# --------------------------------------------------------------------- output
 
-# The CodeW4VE logo: a wave breaking, drawn in 4s. Each row is (indent, run, gap column, run).
-# 14% narrower than the logo itself: terminal rows sit closer than the logo's, so the exact
-# copy looked squat. This keeps the logo's proportions on screen.
-WAVE = ((5, 9, 0, 0), (2, 13, 0, 0), (1, 8, 14, 3), (0, 8, 16, 1), (0, 8, 0, 0),
-        (0, 9, 0, 0), (0, 11, 17, 2), (1, 18, 0, 0), (2, 16, 0, 0))
-# Light at the crest, deeper at the base, like the logo. 24-bit first, 256 colours as fallback.
-WAVE_RGB = ((140, 214, 250), (128, 206, 248), (116, 198, 246), (104, 190, 244), (92, 180, 242),
-            (80, 170, 240), (68, 160, 236), (58, 150, 232), (50, 140, 228))
-WAVE_256 = (117, 117, 117, 111, 111, 75, 75, 75, 33)
-
-
-def wave_lines():
-    lines = []
-    for indent, run, col, tail in WAVE:
-        row = " " * indent + "4" * run
-        if tail:
-            row = row.ljust(col) + "4" * tail
-        lines.append(row)
-    return lines
+from terminalui import Output, Palette, Progress, Style as Out, WAVE, wave_lines
+from terminalui import plain
 
 
 def banner():
-    """The wave, for a person at a terminal. Scripts, pipes and NO_COLOR get nothing."""
-    if not Out.enabled:
-        return
-    truecolor = os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit")
-    say("")
-    for i, row in enumerate(wave_lines()):
-        code = ("38;2;%d;%d;%d" % WAVE_RGB[i]) if truecolor else f"38;5;{WAVE_256[i]}"
-        say("  " + Out.paint(row, code))
-    say("")
-    say("  " + Out.bold(f"W4VE {VERSION}") + Out.dim("   docs.w4ve.xyz"))
-    say("")
-
-
-# --------------------------------------------------------------------- output
-
-class Out:
-    """Colour when a human is watching, plain text when something else is."""
-
-    enabled = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-
-    @classmethod
-    def paint(cls, text, code):
-        return f"\033[{code}m{text}\033[0m" if cls.enabled else text
-
-    @classmethod
-    def ok(cls, text):
-        return cls.paint(text, "32")
-
-    @classmethod
-    def warn(cls, text):
-        return cls.paint(text, "33")
-
-    @classmethod
-    def bad(cls, text):
-        return cls.paint(text, "31")
-
-    @classmethod
-    def dim(cls, text):
-        return cls.paint(text, "2")
-
-    @classmethod
-    def bold(cls, text):
-        return cls.paint(text, "1")
+    Output().banner(VERSION)
 
 
 def say(text=""):
-    print(text)
+    Output().write(text)
 
 
 def problem(text):
-    # Flush stdout first: stderr is unbuffered and stdout is not, so without
-    # this the errors of a command arrive before the output they are about.
     sys.stdout.flush()
-    print(f"{Out.bad('error')} {text}", file=sys.stderr)
-    sys.stderr.flush()
+    output = Output(sys.stderr)
+    output.write(output.mark('bad', 'error: ' + str(text)))
+    commands = re.findall(r'`(w4ve [^`]+)`', str(text))
+    if commands:
+        output.next(commands[0])
 
 
 def note(text):
-    print(f"{Out.warn('note')}  {text}")
+    Output().write(Output().mark('warn', text))
 
 
 def ask(question, default=False):
-    """Yes/no. Anything non interactive answers the default, so this is safe
-    to call from a script or a cron without hanging forever."""
+    """One validated yes/no vocabulary; scripts keep the conservative default."""
     if not sys.stdin.isatty():
         return default
-    suffix = "[Y/n]" if default else "[y/N]"
-    try:
-        answer = input(f"{question} {suffix} ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        say()
-        return False
-    if not answer:
-        return default
-    return answer in ("s", "si", "sí", "y", "yes")
+    while True:
+        try:
+            answer = input(Output().prompt(question, 'yes' if default else 'no',
+                                           '1) Yes   2) No')).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            say()
+            return False
+        if not answer:
+            return default
+        if answer in ('1', 's', 'si', 's,', 'y', 'yes'):
+            return True
+        if answer in ('2', 'n', 'no'):
+            return False
+        problem('choose 1 (yes) or 2 (no); this answer was not understood')
 
 
 # ------------------------------------------------------------------- versions
@@ -1525,7 +1471,7 @@ def ask_text(question, default=""):
     if not sys.stdin.isatty():
         return default
     try:
-        answer = input(f"{question} [{default}] " if default else f"{question} ").strip()
+        answer = input(Output().prompt(question, default)).strip()
     except (EOFError, KeyboardInterrupt):
         say()
         return default
@@ -1535,7 +1481,7 @@ def ask_text(question, default=""):
 def ask_eula():
     while True:
         try:
-            answer = input('Do you accept the Minecraft EULA? Type yes or no [no]: ').strip().lower()
+            answer = input(Output().prompt('Do you accept the Minecraft EULA? Type yes or no', 'no', 'An explicit yes is needed to create your server.')).strip().lower()
         except (EOFError, KeyboardInterrupt):
             return False
         if answer in ('yes', 'y', 'si', 'sí'):
@@ -2152,7 +2098,7 @@ def emit_json(kind, data):
     The schema name changes when a field changes meaning, never silently:
     a script written against w4ve.status/1 keeps working until it says /2.
     """
-    say(json.dumps({"schema": f"w4ve.{kind}/1", "w4ve": VERSION, **data}, indent=2))
+    print(json.dumps({"schema": f"w4ve.{kind}/1", "w4ve": VERSION, **data}, indent=2))
 
 
 def status_json(server, index):
@@ -3035,9 +2981,8 @@ def _prompt(text, default=None):
     """One line of input, or the default when nobody is at the keyboard."""
     if not sys.stdin.isatty():
         return default
-    shown = f" [{default}]" if default not in (None, "") else ""
     try:
-        answer = input(f"{text}{shown}: ").strip()
+        answer = input(Output().prompt(text, default)).strip()
     except (EOFError, KeyboardInterrupt):
         say()
         raise SystemExit(1)
@@ -6125,8 +6070,14 @@ def cmd_self_update(args, index):
     return 0
 
 
+class TerminalParser(argparse.ArgumentParser):
+    def _print_message(self, message, file=None):
+        if message:
+            Output(file or sys.stdout).write(message.rstrip('\n'))
+
+
 def build_parser():
-    parser = argparse.ArgumentParser(
+    parser = TerminalParser(
         prog="w4ve",
         description="W4VE runs your Minecraft server and keeps it healthy.",
         epilog=GETTING_STARTED,
@@ -6431,14 +6382,19 @@ def main(argv=None):
         problem(f"this catalog is schema {index['schema']}, "
                 f"this w4ve only understands 1. Update it.")
         return 2
+    previous_machine = Out.machine
+    Out.machine = bool(getattr(args, 'json', False))
     try:
-        return args.run(args, index)
-    except SetupFailure as exc:
-        problem(str(exc))
-        return 1
-    except KeyboardInterrupt:
-        say("\ninterrupted")
-        return 130
+        try:
+            return args.run(args, index)
+        except SetupFailure as exc:
+            problem(str(exc))
+            return 1
+        except KeyboardInterrupt:
+            say("\ninterrupted")
+            return 130
+    finally:
+        Out.machine = previous_machine
 
 
 if __name__ == "__main__":
