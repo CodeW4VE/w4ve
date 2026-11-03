@@ -5579,8 +5579,8 @@ def cmd_source(args, index):
         sourceprep.prepare(server, **options)
         say('source prepared; review/restart the game with the guardian to activate it; no process was restarted')
         return 0
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError):
-        problem('source preparation refused; check bundled/selected jars, Minecraft compatibility and existing mods; nothing was restarted')
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
+        problem(f'source preparation refused: {exc}; nothing was restarted')
         return 1
 
 

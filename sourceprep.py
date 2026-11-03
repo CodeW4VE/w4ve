@@ -59,7 +59,7 @@ def artifact(path, expected_id, minecraft):
     import w4ve
     path = Path(path)
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 48 * 1024 * 1024:
-        raise ValueError('regular bounded Fabric artifact required')
+        raise ValueError(f'{expected_id}: jar missing, symlinked or larger than 48 MiB: {path}')
     with zipfile.ZipFile(path) as archive:
         info = archive.getinfo('fabric.mod.json')
         if info.file_size > 65536:
@@ -72,7 +72,7 @@ def artifact(path, expected_id, minecraft):
             or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}', version)
             or metadata.get('environment') not in ('server', '*')
             or w4ve.mod_declares_mc((metadata.get('depends') or {}).get('minecraft'), minecraft) is not True):
-        raise ValueError('Fabric artifact is not compatible with this server')
+        raise ValueError(f'{path.name}: expected {expected_id} compatible with Minecraft {minecraft}; found {metadata.get("id")} {version}, Minecraft range {(metadata.get("depends") or {}).get("minecraft")}')
     return {'id': expected_id, 'version': version, 'source': str(path.resolve()),
             'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
             'java_range': metadata['depends'].get('java', '*'),
@@ -146,7 +146,7 @@ def plan(server, *, bridge=None, fabric_api=None, chat=None, retention=None, jav
     for item in artifacts:
         if (w4ve.mod_declares_mc(item['java_range'], str(int(major[1]))) is not True
                 or w4ve.mod_declares_mc(item['loader_range'], loader) is not True):
-            raise ValueError('Java or Fabric loader is outside the selected artifact compatibility range')
+            raise ValueError(f'{item["id"]}: Java {major[1]} requires {item["java_range"]}; Fabric loader {loader} requires {item["loader_range"]}')
     mods = contained(game, 'mods')
     for item in artifacts:
         existing = []
@@ -156,11 +156,11 @@ def plan(server, *, bridge=None, fabric_api=None, chat=None, retention=None, jav
                 if metadata.get('id') == item['id']:
                     existing.append(path)
         if len(existing) > 1:
-            raise ValueError('duplicate Fabric dependency; preserve and review the installed jars')
+            raise ValueError(f'duplicate {item["id"]} jars: ' + ', '.join(p.name for p in existing))
         if existing:
             current = existing[0]
             if current.is_symlink() or hashlib.sha256(current.read_bytes()).hexdigest() != item['sha256']:
-                raise ValueError('existing Fabric dependency differs; review its managed upgrade first')
+                raise ValueError(f'{current.name}: installed {item["id"]} differs from the selected jar; review its managed upgrade first')
             destination = current
         else:
             destination = contained(game, 'mods/' + item['id'] + '-' + item['version'] + '.jar')

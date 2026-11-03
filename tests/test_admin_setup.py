@@ -11,6 +11,14 @@ import w4ve
 
 
 class AutomaticSetupTests(unittest.TestCase):
+    def test_source_error_keeps_the_concrete_reason(self):
+        with mock.patch.object(w4ve, 'need_server', return_value=mock.Mock()), \
+                mock.patch('sourceprep.plan', side_effect=ValueError('Fabric loader 0.15 is too old')), \
+                contextlib.redirect_stderr(io.StringIO()) as out:
+            args = argparse.Namespace(action='prepare', bridge_file=None, fabric_api=None, chat=True, retention=None, java=None)
+            self.assertEqual(w4ve.cmd_source(args, None), 1)
+        self.assertIn('Fabric loader 0.15 is too old', out.getvalue())
+
     def test_capture_opt_in_runs_real_source_command_once(self):
         server = mock.Mock(root=Path('.'))
         server.config = {}
