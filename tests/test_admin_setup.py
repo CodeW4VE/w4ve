@@ -53,15 +53,16 @@ class AutomaticSetupTests(unittest.TestCase):
                 jar.writestr('fabric.mod.json', json.dumps({'id': 'wavechat', 'version': '5.0.0', 'environment': '*', 'depends': {'minecraft': '>=1.21 <1.21.2'}}))
                 jar.writestr('xyz/w4ve/wavemotes/server/IdentityBinding.class', b'fixture')
             server = w4ve.Server(root)
-            entry = {'version': '1.1.0', 'source': 'package', 'files': {}}
+            entry = {'version': '1.1.0', 'source': 'package', 'files': {}, 'capture_owner': 'bridge'}
             server.state['pieces']['wavechat-server'] = entry
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                w4ve.setup_next_step(server, 'wavechat-server', entry)
+                w4ve.setup_next_step(server, 'wavechat-server', {'version': '1.1.0', 'files': {}})
                 w4ve.setup_next_step(server, 'wavechat-server', entry)
             self.assertEqual(len(list((root / 'mods').glob('*.jar'))), 1)
             self.assertEqual((root / 'mods' / client.name).read_bytes(), client.read_bytes())
             self.assertTrue((root / 'w4ve/generated/wavechat-nginx.conf').is_file())
             self.assertIn('Next: w4ve run', out.getvalue())
+            self.assertEqual(w4ve.Server(root).state['pieces']['wavechat-server']['capture_owner'], 'bridge')
 
     def test_pending_restart_names_the_command_without_a_guardian(self):
         server = mock.Mock(pending=['wavechat-server'])
