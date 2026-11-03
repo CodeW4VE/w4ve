@@ -1,6 +1,8 @@
 import contextlib
 import argparse
 import io
+import os
+import tempfile
 from pathlib import Path
 import sys
 import unittest
@@ -12,6 +14,24 @@ import piecesettings
 
 
 class ConfigureExperienceTests(unittest.TestCase):
+    def test_secret_file_and_variable_are_resolved_without_printing_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'token'
+            path.write_text('fixture-secret\n')
+            self.assertEqual(w4ve.secret_input('@' + str(path)), 'fixture-secret')
+        with mock.patch.dict(os.environ, {'W4VE_TEST_SECRET': 'fixture-secret'}):
+            self.assertEqual(w4ve.secret_input('$W4VE_TEST_SECRET'), 'fixture-secret')
+
+    def test_invalid_token_reprompts_before_discovery_questions(self):
+        provider = w4ve.discover_module()
+        declaration = piecesettings.Declaration({'name': 'discord_token', 'type': 'secret', 'required': False, 'help': 'Bot token'})
+        with mock.patch.object(w4ve, '_prompt', side_effect=['bad-token', 'good-token']), \
+                mock.patch.object(provider, 'discord_me', side_effect=[provider.DiscoveryError('invalid bot token'), {'id': '1'}]) as validate, \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(w4ve._ask_one(declaration, None, {}, None, 'demo', None), 'good-token')
+        self.assertEqual(validate.call_count, 2)
+        self.assertNotIn('bad-token', out.getvalue() + err.getvalue())
+
     def test_prompt_shows_and_accepts_declared_defaults(self):
         for kind, value in [('path', 'auto'), ('int', 7), ('path', 'python3')]:
             declaration = piecesettings.Declaration({'name': 'example', 'type': kind, 'default': value, 'help': 'Help'})
