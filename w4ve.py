@@ -44,6 +44,7 @@ import difflib
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -1496,7 +1497,8 @@ def suggested_memory():
         return 4
     # Never round UP to two GiB in a small container. Fractions are valid JVM
     # heap choices; render them as MiB when constructing the command below.
-    mib = min(8192, max(128, int(min(limits) / (1024 * 1024) * .60) // 128 * 128))
+    budget = min(8192, int(min(limits) / (1024 * 1024) * .60))
+    mib = max(1, budget) if budget < 128 else budget // 128 * 128
     return mib / 1024
 
 
@@ -1624,7 +1626,11 @@ def cmd_init(args, index):
         if not mc:
             problem("say which Minecraft version to make: --mc 1.21")
             return 2
-    memory = getattr(args, "memory", None) or suggested_memory()
+    memory = getattr(args, 'memory', None)
+    if memory is not None and (not math.isfinite(float(memory)) or float(memory) <= 0):
+        problem('--memory must be a positive number of GiB, such as 1.5 or 3')
+        return 2
+    memory = suggested_memory() if memory is None else memory
     if create:
         heap_mib = int(float(memory) * 1024)
         start = f"java -Xms{min(512, heap_mib)}M -Xmx{heap_mib}M -jar {LAUNCHER} nogui"
@@ -6140,8 +6146,8 @@ def build_parser():
                       help="make a new Fabric server here if there is none")
     init.add_argument("--accept-eula", action="store_true",
                       help=f"you accept the Minecraft EULA ({EULA_URL})")
-    init.add_argument("--memory", type=int, metavar="GB",
-                      help="memory for a new server (default: half this machine, 2 to 8)")
+    init.add_argument("--memory", type=float, metavar="GiB",
+                      help="heap for a new server, e.g. 1.5 (default: 60%% of physical/cgroup memory, up to 8 GiB)")
     init.add_argument("--force", action="store_true",
                       help="overwrite an existing w4ve.toml")
 
