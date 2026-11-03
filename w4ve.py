@@ -3041,7 +3041,8 @@ def _prompt(text, default=None):
 def _pick(options, title, current=None):
     """Choose from a numbered list of names. Ids never get typed."""
     say()
-    say(Out.bold(title))
+    say(Out.paint(title, Palette.question))
+    say(Out.dim('Choose the number beside the option you want.'))
     for number, (value, label) in enumerate(options, 1):
         mark = "  <- set now" if current and value == current else ""
         say(f"  {number:>2}. {label}{Out.dim(mark)}")
@@ -3115,11 +3116,8 @@ def _ask_one(declaration, current, context, server, pid, args):
     if current is None and not declaration.secret:
         current = declaration.default
     say()
-    say(Out.bold(declaration.title))
-    for line in module._wrap(declaration.help, 74):
-        say(f"  {line}")
-    if declaration.example:
-        say(Out.dim(f"  for example: {declaration.example}"))
+    say(Out.paint(declaration.title, Palette.question))
+    say(Out.dim(declaration.data.get('prompt_help') or declaration.help))
 
     if declaration.discover:
         found = _discovered(declaration, context, server, pid)
@@ -3139,9 +3137,14 @@ def _ask_one(declaration, current, context, server, pid, args):
     if declaration.type == "choice":
         return _pick([(o, o) for o in declaration.options], "pick one", current)
     while True:
-        shown = "(set)" if declaration.secret and current else current
-        answer = _prompt("  value", shown if shown != "(set)" else None)
+        shown = 'keep current' if declaration.secret and current else current
+        answer = _prompt("  value", shown)
+        if declaration.secret and current and answer == 'keep current':
+            return current
         if answer is None or (declaration.secret and answer == ""):
+            if declaration.required and current is None and sys.stdin.isatty():
+                problem('this value is required; enter it to continue')
+                continue
             return current if current is not None else declaration.default
         try:
             return configured_answer(declaration, answer)
@@ -3151,22 +3154,26 @@ def _ask_one(declaration, current, context, server, pid, args):
 
 def _pick_many(options, title, current):
     say()
-    say(Out.bold(title))
+    say(Out.paint(title, Palette.question))
+    say(Out.dim('Use commas between numbers; Enter keeps your selection.'))
     chosen = set(current or [])
     for number, (value, label) in enumerate(options, 1):
         mark = " *" if value in chosen else ""
         say(f"  {number:>2}. {label}{Out.bold(mark)}")
     say()
-    answer = _prompt("  numbers, separated by commas", "")
-    if not answer:
-        return list(current or [])
-    out = []
-    for part in answer.split(","):
+    default = ','.join(str(i) for i, (value, _) in enumerate(options, 1) if value in chosen)
+    while True:
+        answer = _prompt("  numbers, separated by commas", default)
+        if not answer:
+            return list(current or [])
         try:
-            out.append(options[int(part.strip()) - 1][0])
-        except (ValueError, IndexError):
-            problem(f"  ignoring {part.strip()!r}, it is not one of the numbers")
-    return out
+            numbers = [int(part.strip()) for part in answer.split(',')]
+            if any(number < 1 or number > len(options) for number in numbers):
+                raise ValueError()
+        except ValueError:
+            problem('choose numbers from the list; no selection was changed')
+            continue
+        return list(dict.fromkeys(options[number - 1][0] for number in numbers))
 
 
 def _discovered(declaration, context, server, pid):
@@ -3229,7 +3236,10 @@ def cmd_configure(args, index):
             say(Out.dim(f"  set them with `w4ve configure {pid} --set name=value`; nothing was paired yet"))
             return 1
         paired = _configure_pairing(server, pid, entry)
-        return paired or prepare_configured_piece(Server(server.root), pid, args)
+        result = paired or prepare_configured_piece(Server(server.root), pid, args)
+        if not result:
+            Output().card(f'{pid} settings saved', 'w4ve run')
+        return result
 
     # An application id in the manifest means the piece can print its own
     # invite link, which is the step people get wrong when they do it by hand.
@@ -3374,6 +3384,7 @@ def setup_next_step(server, pid, entry):
     if pid != 'wavechat-server':
         for line in entry.get('guide') or []:
             say('  ' + line)
+        Output().card(f'{pid} configured', 'w4ve run')
         return
     from pairing import contained
     import sourceprep
@@ -3404,8 +3415,9 @@ def setup_next_step(server, pid, entry):
         say(f'Prepared the web-server snippet: {output}')
     if not existing:
         say(f'Next: add the WaveChat jar for Minecraft {server.mc} to {game / "mods"}; this package did not contain a compatible server jar.')
+        Output().card('Hub configuration saved; the server jar is still needed', 'w4ve doctor')
     else:
-        say('Next: w4ve run. When it is ready, w4ve status shows the next repair to make.')
+        Output().card('WaveChat configured', 'w4ve run')
 
 
 def _configure_pairing(server, pid, entry):
@@ -3482,6 +3494,7 @@ def _show_settings(server, pid, declarations, values):
         else:
             shown = Out.warn("not set") if declaration.required else Out.dim("default")
         say(f"  {name:<20} {shown}")
+        say(Out.dim('    ' + declaration.help))
     return 0
 
 
