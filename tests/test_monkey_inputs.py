@@ -97,5 +97,30 @@ class AddressWarningsCase(unittest.TestCase):
         self.assertIn('took more than', warning)
 
 
+class UnexpectedErrorCase(unittest.TestCase):
+    """A bug in w4ve shows one line and leaves the traceback in a file."""
+
+    def test_the_traceback_goes_to_a_log_file(self):
+        import contextlib
+        import io
+        import os
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as cache:
+            screen = io.StringIO()
+            with mock.patch.dict(os.environ, {'XDG_CACHE_HOME': cache, 'W4VE_DEBUG': ''}), \
+                    mock.patch.object(w4ve, 'cmd_list', side_effect=RuntimeError('boom')), \
+                    mock.patch.object(w4ve, 'load_index', return_value={'schema': 1, 'pieces': {}, 'profiles': {}}), \
+                    mock.patch.object(w4ve.Server, 'find', return_value=None), \
+                    contextlib.redirect_stderr(screen), contextlib.redirect_stdout(screen):
+                self.assertEqual(w4ve.main(['list']), 1)
+            (log,) = (Path(cache) / 'w4ve' / 'logs').glob('error-*.log')
+            self.assertIn('RuntimeError: boom', log.read_text(encoding='utf-8'))
+            self.assertIn('Traceback (most recent call last)', log.read_text(encoding='utf-8'))
+            self.assertNotIn('Traceback', screen.getvalue())
+            self.assertIn('unexpected error: RuntimeError: boom', screen.getvalue())
+            self.assertIn('w4ve doctor', screen.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()
