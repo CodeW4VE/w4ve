@@ -2646,7 +2646,7 @@ def cmd_api(args, index):
                                                 if m == "GET"))))
             return 1
         code, payload = instance.run(route, {})
-        say(json.dumps(payload, indent=2))
+        print(json.dumps(payload, indent=2))
         return 0 if code < 400 else 1
 
     problem("api takes token, tokens, revoke or get")
@@ -3665,7 +3665,7 @@ def cmd_http(args, index):
             return 2
         result = httpprobe.check(args.url,expected_status=args.expected_status,software=args.expect_software or '',
             capabilities=args.capability or [],ca_file=args.ca_file,timeout=args.timeout,dry_run=args.dry_run)
-        say(json.dumps(result,sort_keys=True))
+        print(json.dumps(result,sort_keys=True))
         return 0 if result['ok'] else 1
     server = need_server(args)
     if server is None:
@@ -3678,7 +3678,7 @@ def cmd_http(args, index):
     if args.out:
         if args.dry_run:
             note('preview only; no proxy file or deployment state written')
-            say(text)
+            print(text)
             return 0
         Path(args.out).write_text(text + "\n", encoding="utf-8")
         say(f"{Out.ok('written')}  {args.out}")
@@ -3687,7 +3687,7 @@ def cmd_http(args, index):
         server.state["http_generated"] = {r["name"]: r["path"] for r in routes}
         server.save_state()
         return 0
-    say(text)
+    print(text)
     return 0
 
 
@@ -5781,7 +5781,7 @@ def cmd_source(args, index):
         if not isinstance(policy, dict):
             problem('source policy is invalid; preserve the configuration for review')
             return 1
-        say(json.dumps({'enabled': policy.get('enabled') is True, 'chat': policy.get('chat') is True,
+        print(json.dumps({'enabled': policy.get('enabled') is True, 'chat': policy.get('chat') is True,
             'retention': policy.get('retention', 300), 'game': str((server.root / server.game_dir).resolve())}))
         return 0
     options = {'bridge': args.bridge_file, 'fabric_api': args.fabric_api, 'chat': args.chat, 'retention': args.retention, 'java': args.java}
@@ -6177,6 +6177,12 @@ class TerminalParser(argparse.ArgumentParser):
         if message:
             Output(file or sys.stdout).write(message.rstrip('\n'))
 
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        problem(message)
+        Output(sys.stderr).next(self.prog + ' --help')
+        self.exit(2)
+
 
 def build_parser():
     parser = TerminalParser(
@@ -6470,33 +6476,84 @@ def build_parser():
 
 
 def main(argv=None):
+    previous = Out.machine
+    Out.machine = '--json' in (sys.argv[1:] if argv is None else argv)
+    try:
+        return _main(argv)
+    finally:
+        Out.machine = previous
+
+
+def _main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "run", None):
         # Plain `w4ve` is somebody asking where to start, not a mistake.
         banner()
         parser.print_help()
+        Output().card('W4VE is ready', 'w4ve init')
         return 0
-    index = ({"schema": 1, "pieces": {}, "profiles": {}}
-             if not getattr(args, "needs_index", True)
-             else load_index(args.index, args.refresh))
-    if index.get("schema", 1) > 1:
-        problem(f"this catalog is schema {index['schema']}, "
-                f"this w4ve only understands 1. Update it.")
-        return 2
     previous_machine = Out.machine
-    Out.machine = bool(getattr(args, 'json', False))
+    Out.machine = machine_output(args)
+    cards, nexts = Output.cards, Output.nexts
     try:
         try:
-            return args.run(args, index)
+            index = ({"schema": 1, "pieces": {}, "profiles": {}}
+                     if not getattr(args, "needs_index", True)
+                     else load_index(args.index, args.refresh))
+            if index.get("schema", 1) > 1:
+                problem(f"this catalog is schema {index['schema']}, "
+                        f"this w4ve only understands 1. Update it.")
+                return 2
+            result = args.run(args, index)
         except SetupFailure as exc:
             problem(str(exc))
-            return 1
+            result = 1
         except KeyboardInterrupt:
             say("\ninterrupted")
-            return 130
+            result = 130
+        if not Out.machine and Output.cards == cards:
+            if result:
+                repair = Output.last_next if Output.nexts != nexts else f'w4ve {args.command} --help'
+                Output(sys.stderr).card('Command needs attention', repair, kind='bad')
+            else:
+                command_card(args)
+        return result
     finally:
         Out.machine = previous_machine
+
+
+def machine_output(args):
+    """Artifacts and child-process streams keep their exact public format."""
+    return (bool(getattr(args, 'json', False))
+            or args.command == 'exec-service'
+            or (args.command == 'help' and getattr(args, 'names', False))
+            or (args.command == 'api' and args.action == 'get')
+            or (args.command == 'source' and args.action == 'status')
+            or (args.command == 'http' and (not args.out or args.flavour == 'check' or args.dry_run)))
+
+
+def command_card(args):
+    messages = {'adopt': 'Existing files recorded', 'list': 'Catalog listed',
+                'search': 'Search completed', 'info': 'Piece details checked',
+                'profiles': 'Profiles listed', 'update': 'Update request reviewed',
+                'remove': 'Removal request reviewed', 'sync': 'Synchronization reviewed',
+                'permissions': 'Member policy reviewed', 'api': 'API request completed',
+                'dev': 'Development command completed', 'configure': 'Settings reviewed',
+                'http': 'Proxy configuration saved', 'storage': 'Storage checked',
+                'repair': 'Recovery check completed', 'pack': 'Package built',
+                'preflight': 'Preflight completed', 'migrate': 'Migration step reviewed',
+                'community': 'Community request reviewed', 'join': 'Join plan reviewed',
+                'backup': 'Backup request completed', 'plugins': 'Plugin request reviewed',
+                'prepare': 'Preparation request reviewed', 'source': 'Source request reviewed',
+                'start': 'Start request completed', 'stop': 'Stop request completed',
+                'console': 'Console detached', 'logs': 'Requested logs displayed',
+                'help': 'Command help displayed', 'self-update': 'W4VE update reviewed'}
+    command = {'stop': 'w4ve start', 'help': 'w4ve init', 'search': 'w4ve info <piece>',
+               'info': 'w4ve install <piece>', 'pack': 'w4ve install <file.w4ve>'}.get(args.command, 'w4ve status')
+    done = ('Plan reviewed; no changes applied' if getattr(args, 'dry_run', False)
+            else messages.get(args.command, 'Command completed'))
+    Output().card(done, command)
 
 
 if __name__ == "__main__":

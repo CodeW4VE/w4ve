@@ -102,6 +102,30 @@ class CliAppearanceTests(unittest.TestCase):
             self.assertTrue(all(len(line) <= width for line in lines))
             self.assertIn('w4ve run', lines[-1])
 
+    def test_parser_errors_with_json_never_emit_escapes(self):
+        with mock.patch.dict(os.environ, {'TERM': 'xterm'}):
+            os.environ.pop('NO_COLOR', None)
+            with contextlib.redirect_stdout(Terminal()), contextlib.redirect_stderr(Terminal()) as stream:
+                with self.assertRaises(SystemExit) as caught:
+                    self.cli('status', '--json', '--unknown')
+            self.assertEqual(caught.exception.code, 2)
+            self.assertNotIn('\033', stream.getvalue())
+
+    def test_script_name_listing_stays_one_name_per_line(self):
+        with contextlib.redirect_stdout(io.StringIO()) as stream:
+            self.assertEqual(self.cli('help', '--names'), 0)
+        self.assertIn('init', stream.getvalue().splitlines())
+        self.assertNotIn('Next step:', stream.getvalue())
+
+    def test_http_configuration_is_never_wrapped_or_given_a_card(self):
+        body = '    alias "' + '/long directory' * 10 + '";\n'
+        with mock.patch.object(w4ve, 'http_routes', return_value=[{}]), \
+                mock.patch.object(w4ve, 'render_nginx', return_value=body), \
+                mock.patch.dict(os.environ, {'COLUMNS': '60'}), \
+                contextlib.redirect_stdout(io.StringIO()) as stream:
+            self.assertEqual(self.cli('http', 'nginx'), 0)
+        self.assertEqual(stream.getvalue(), body + '\n')
+
 
 if __name__ == '__main__':
     unittest.main()

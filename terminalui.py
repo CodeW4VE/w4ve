@@ -76,6 +76,8 @@ class Output:
     lock = threading.RLock()
     active = {}
     cards = 0
+    nexts = 0
+    last_next = ''
 
     def __init__(self, stream=None, width=None):
         self.stream = stream if stream is not None else sys.stdout
@@ -129,6 +131,8 @@ class Output:
         return Style.paint(self.symbol(kind) + ' ' + str(text), getattr(Palette, kind, Palette.title), self.stream)
 
     def next(self, command):
+        type(self).nexts += 1
+        type(self).last_next = command
         self.write(Style.paint(self.symbol('next') + ' ' + command, Palette.title, self.stream))
 
     def card(self, done, command, kind='ok'):
