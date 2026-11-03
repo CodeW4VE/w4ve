@@ -1524,14 +1524,19 @@ def ask_text(question, default=""):
 def cmd_init(args, index):
     """Adopt the server in this folder, or make one. Look first, then act."""
     banner()
-    root = Path(args.dir or ".").resolve()
+    interactive = sys.stdin.isatty() and not args.yes
+    root = Path(args.dir or ".").expanduser().resolve()
+    if interactive and not args.dir and not (root / 'w4ve.toml').exists():
+        mcdr_here = read_mcdr_config(root)
+        game_here, _ = detect_game_dir(root, mcdr_here)
+        if not mcdr_here and not detect_loader(root / game_here):
+            root = Path(ask_text('Server folder (--dir)', str(root))).expanduser().resolve()
     path = root / "w4ve.toml"
     if path.exists() and not args.force:
         problem(f"this folder is already set up ({path.name} is here)")
         say(Out.dim("    `w4ve status` says how it is, `w4ve doctor` what is wrong; "
                     "--force writes w4ve.toml again"))
         return 1
-    interactive = sys.stdin.isatty() and not args.yes
     create = getattr(args, "create", False)
     accept_eula = getattr(args, "accept_eula", False)
 
@@ -1656,7 +1661,8 @@ def cmd_init(args, index):
         body = body.replace(
             '# start = "java -Xms8G -Xmx8G -jar fabric-server-launch.jar nogui"',
             'start    = %s' % json.dumps(start))
-    path.write_text(body)
+    root.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding='utf-8')
     say(f"{Out.ok('ok')}  wrote {path}")
     if found:
         say(Out.dim(f"    game_dir = \"{game_dir}\", because {found}"))
