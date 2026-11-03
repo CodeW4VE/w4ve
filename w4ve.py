@@ -5975,6 +5975,8 @@ def cmd_run(args, index):
             note('add `start = "java -Xms4G -Xmx4G -jar fabric-server-launch.jar nogui"` '
                  "under [server]")
             return 2
+    if getattr(args, 'background', False):
+        return run_in_background(server, rt, args)
     guardian.echo = not args.quiet
     if not args.quiet:
         def ready_notice():
@@ -6016,6 +6018,94 @@ def cmd_run(args, index):
     return code
 
 
+def run_in_background(server, rt, args, wait=300):
+    """`w4ve run`, but the terminal comes back once Minecraft is up.
+
+    On 2-nov the admin needed three terminals because `run` keeps the one it
+    starts in. The guardian is the same one `run` starts; it only moves to its
+    own session, with its output in w4ve/logs/guardian.log.
+    """
+    if os.name != 'posix':
+        problem('--background needs Linux or macOS; keep `w4ve run` open in its own terminal')
+        return 2
+    client = rt.Client(server.root)
+    if client.connected():
+        say(f"{Out.sym('ok')} W4VE is already watching this server.")
+        Output().then('w4ve status')
+        return 0
+    logs = server.root / 'w4ve' / 'logs'
+    logs.mkdir(parents=True, exist_ok=True)
+    log_path = logs / 'guardian.log'
+    argv = [sys.executable, str(Path(__file__).resolve()), '--dir', str(server.root), 'run', '--quiet']
+    if args.no_start:
+        argv.append('--no-start')
+    with open(log_path, 'ab') as log:
+        log.write(time.strftime('\n--- w4ve run --background, %Y-%m-%d %H:%M:%S ---\n').encode())
+        log.flush()
+        child = subprocess.Popen(argv, cwd=server.root, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+    shown = '~' + str(log_path)[len(str(Path.home())):] if str(log_path).startswith(str(Path.home()) + os.sep) else str(log_path)
+
+    def gave_up(what):
+        problem(what)
+        with contextlib.suppress(OSError):
+            for line in log_path.read_text(encoding='utf-8', errors='replace').splitlines()[-6:]:
+                say(Out.dim('  ' + plain(line)))
+        say(Out.dim(f'  Full detail: {shown}'))
+        Output().next('w4ve doctor')
+        return 1
+
+    progress = Progress('Starting the guardian in the background', 1, 2)
+    deadline = time.monotonic() + 20
+    while not client.connected():
+        if child.poll() is not None:
+            progress.finish()
+            return gave_up('the guardian stopped right after starting')
+        if time.monotonic() > deadline:
+            progress.finish()
+            return gave_up('the guardian did not answer within 20 s')
+        time.sleep(.3)
+    progress.update(100)
+    progress.finish()
+    if not args.no_start:
+        progress = Progress('Starting Minecraft', 2, 2)
+        started = time.monotonic()
+        seen_starting = False
+        try:
+            while True:
+                if child.poll() is not None:
+                    progress.finish()
+                    return gave_up('the guardian stopped before Minecraft was up')
+                reply = client.call({'cmd': 'status'})
+                proc = next((p for p in reply.get('processes', []) if p['name'] == 'server'), None)
+                if proc is None or proc.get('ready') is True:
+                    break
+                seen_starting = seen_starting or proc.get('state') == 'starting'
+                # A crash is the guardian's to retry; giving up, or a start
+                # that ended in "stopped" (no java, say), is final.
+                if proc.get('give_up') or (seen_starting and proc.get('state') in ('stopped', 'killed')):
+                    progress.finish()
+                    return gave_up('Minecraft stopped while starting')
+                if time.monotonic() - started > wait:
+                    progress.finish()
+                    note(f'Minecraft is still starting after {wait // 60} minutes; it keeps going in the background.')
+                    break
+                progress.update(detail=f'{int(time.monotonic() - started)} s')
+                time.sleep(1)
+        except KeyboardInterrupt:
+            progress.finish()
+            say(Out.dim('Stopped waiting; Minecraft keeps starting in the background.'))
+        else:
+            progress.update(100)
+            progress.finish()
+            show_connection(server)
+    show_status_board(Server(server.root), rt=rt)
+    say(Out.dim(f'`w4ve console` opens the console; `w4ve stop --guardian` turns everything off. '
+                f'Guardian output: {shown}'))
+    Output().then('w4ve status')
+    return 0
+
+
 def cmd_start(args, index):
     rt = need_runtime()
     if rt is None:
@@ -6038,6 +6128,24 @@ def cmd_stop(args, index):
         return 2
     server = need_server(args)
     client = rt.Client(server.root)
+    if getattr(args, 'guardian', False):
+        # What Ctrl-C does to `w4ve run`, for a guardian with no terminal.
+        if not client.connected():
+            say("no guardian running here")
+            return 0
+        client.call({"cmd": "shutdown"}, timeout=30)
+        progress = Progress('Saving and stopping everything', 1, 1)
+        deadline = time.monotonic() + args.grace + 60
+        while client.connected() and time.monotonic() < deadline:
+            progress.update(detail='')
+            time.sleep(.5)
+        progress.finish()
+        if client.connected():
+            problem(f"the guardian is still up after {args.grace + 60} s")
+            return 1
+        say(f"{Out.sym('ok')} Server and guardian stopped")
+        Output().then('w4ve run --background')
+        return 0
     if client.connected():
         reply = client.call({"cmd": "stop", "process": args.process,
                              "grace": args.grace}, timeout=args.grace + 60)
@@ -6485,6 +6593,9 @@ def build_parser():
                      help="hold the server: start the guardian only")
     run.add_argument("--quiet", action="store_true",
                      help="do not echo the server console here")
+    run.add_argument("--background", "-b", action="store_true",
+                     help="start the guardian on its own and give the terminal back "
+                          "once Minecraft is up (Linux and macOS)")
     run.add_argument("--take-over", action="store_true",
                      help="take the running server, console and all, from the "
                           "guardian that has it, without restarting it")
@@ -6521,6 +6632,8 @@ def build_parser():
                       help="seconds to wait before escalating (default: 90)")
     stop.add_argument("--force", action="store_true",
                       help="signal the process directly when no guardian is up")
+    stop.add_argument("--guardian", action="store_true",
+                      help="stop everything, the guardian too (what Ctrl-C does to `w4ve run`)")
 
     console = add("console", cmd_console, "attach to the live console")
     console.add_argument("process", nargs="?", default="server",
