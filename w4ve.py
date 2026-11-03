@@ -653,7 +653,11 @@ class Server:
         module = self.settings_module()
         declaration = next((d for d in declarations if d.name == name), None)
         if declaration is not None and declaration.secret:
-            module.Secrets(self.root).set(pid, name, value)
+            store = module.Secrets(self.root)
+            if value == '' and not declaration.required:
+                store.forget(pid, name)
+            else:
+                store.set(pid, name, value)
             return
         values = self.plain_settings(pid)
         values[name] = value
@@ -3197,10 +3201,13 @@ def cmd_configure(args, index):
     _print_bot_hint(server, pid, declarations, values)
 
     asked = 0
-    for declaration in declarations:
+    returning = any(d.required and d.name in values for d in declarations)
+    ordered = sorted(declarations, key=lambda d: 0 if d.required and not d.when else 1)
+    for declaration in ordered:
         if declaration.when and not values.get(declaration.when):
             continue
         known = declaration.name in values
+        invalid_token = False
         if declaration.name == 'discord_token' and values.get(declaration.name):
             try:
                 configured_answer(declaration, values[declaration.name])
@@ -3210,7 +3217,10 @@ def cmd_configure(args, index):
                     return 1
                 values.pop(declaration.name, None)
                 known = False
+                invalid_token = True
         if known and not args.all:
+            continue
+        if returning and not args.all and not declaration.required and not declaration.when and not invalid_token:
             continue
         if not declaration.required and not args.all and not sys.stdin.isatty():
             continue

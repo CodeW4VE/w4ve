@@ -14,6 +14,31 @@ import piecesettings
 
 
 class ConfigureExperienceTests(unittest.TestCase):
+    def test_optional_secret_can_be_cleared_but_required_cannot(self):
+        optional = piecesettings.Declaration({'name': 'upload_secret', 'type': 'secret', 'required': False, 'help': 'Optional'})
+        self.assertEqual(optional.coerce(''), '')
+        required = piecesettings.Declaration({'name': 'token', 'type': 'secret', 'required': True, 'help': 'Required'})
+        with self.assertRaises(piecesettings.SettingError):
+            required.coerce('')
+
+    def test_returning_configuration_starts_with_the_missing_required_answer(self):
+        declarations = piecesettings.declarations_of({'settings': [
+            {'name': 'already_answered', 'type': 'text', 'required': True, 'help': 'Existing'},
+            {'name': 'upload_secret', 'type': 'secret', 'required': False, 'help': 'Optional'},
+            {'name': 'public_url', 'type': 'url', 'required': True, 'help': 'Address'}]})
+        server = mock.Mock(root=Path('.'))
+        server.state = {'pieces': {'demo': {}}}
+        server.settings_of.return_value = {'already_answered': 'yes', 'music': False}
+        with mock.patch.object(w4ve, 'need_server', return_value=server), \
+                mock.patch.object(w4ve, 'declarations_for', return_value=declarations), \
+                mock.patch.object(w4ve, '_ask_one', return_value='https://example.test') as ask, \
+                mock.patch.object(w4ve, 'missing_settings', return_value=[]), \
+                mock.patch.object(w4ve, 'prepare_configured_piece', return_value=0), \
+                contextlib.redirect_stdout(io.StringIO()):
+            args = argparse.Namespace(id='demo', show=False, dry_run=False, set=None, all=False)
+            self.assertEqual(w4ve.cmd_configure(args, None), 0)
+        self.assertEqual([c.args[0].name for c in ask.call_args_list], ['public_url'])
+
     def test_secret_file_and_variable_are_resolved_without_printing_them(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'token'
