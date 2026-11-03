@@ -667,6 +667,8 @@ class Watched:
         # "exit 0" and "exit, we could not see the code" are different things,
         # and the journal is the place where that difference gets read later.
         how = "exit %d" % code if code is not None else "exit, code unknown"
+        if code in (-9, 137):
+            how += "; Minecraft was killed (SIGKILL / possible out-of-memory). Reduce -Xmx in w4ve.toml or increase the container memory limit"
         if self.asked_to_come_back:
             self.asked_to_come_back = False
             self._become("stopped", "%s, a piece asked it to come back" % how)

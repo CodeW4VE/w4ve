@@ -1,0 +1,45 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import runtime
+
+
+class CrashRecoveryTests(unittest.TestCase):
+    def test_killed_child_reports_cause_and_restarts(self):
+        for code in (-9, 137):
+            guardian = mock.Mock()
+            guardian.run_dir = Path(tempfile.mkdtemp())
+            process = runtime.Watched('server', ['java'], '.', guardian, restart='on-failure')
+            process.proc = mock.Mock()
+            process.proc.wait.return_value = code
+            with mock.patch.object(process, 'start', return_value=(True, 'started')) as start, \
+                    mock.patch.object(runtime.time, 'sleep'):
+                process._reap()
+            self.assertEqual(process.exit_code, code)
+            self.assertFalse(process.ready)
+            self.assertTrue(any('possible out-of-memory' in str(c) for c in guardian.log.call_args_list))
+            start.assert_called_once()
+
+    def test_crash_loop_and_explicit_stop_do_not_restart(self):
+        guardian = mock.Mock()
+        process = runtime.Watched('server', ['java'], '.', guardian, restart='on-failure')
+        process.proc = mock.Mock()
+        process.proc.wait.return_value = 137
+        process.deaths = [runtime.time.time()] * 2
+        with mock.patch.object(process, 'start') as start:
+            process._reap()
+        start.assert_not_called()
+        self.assertTrue(process.give_up)
+        process.asked_to_stop = True
+        with mock.patch.object(process, 'start') as start:
+            process._reap()
+        start.assert_not_called()
+        self.assertEqual(process.state, 'stopped')
+
+
+if __name__ == '__main__':
+    unittest.main()
