@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import sys
 import tarfile
 import tempfile
@@ -16,6 +17,38 @@ REQUIRED = {"w4ve.py", "runtime.py", "package.py", "worker.py", "api.py",
             "pairing.py", "gameevents.py", "serviceprep.py", "sourceprep.py", "httpprobe.py", "sdk/conformance.py", "sdk/python/w4ve_plugin/__init__.py",
             "mcdr/__init__.py"}
 VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?")
+
+
+def default_bin_dir():
+    home = Path.home().resolve()
+    preferred = home / '.local/bin'
+    entries = [Path(p).expanduser() for p in os.environ.get('PATH', '').split(os.pathsep) if p]
+    if preferred in entries:
+        return preferred
+    for entry in entries:
+        resolved = entry.resolve()
+        if (resolved.is_relative_to(home) or resolved == Path('/usr/local/bin')) and entry.is_dir() and os.access(entry, os.W_OK):
+            return entry
+    return preferred
+
+
+def setup_path(command):
+    directory = str(Path(command).parent.resolve())
+    if directory in os.environ.get('PATH', '').split(os.pathsep):
+        return
+    line = 'export PATH=' + shlex.quote(directory) + ':"$PATH"'
+    home = Path.home()
+    profiles = [home / '.profile']
+    shell = Path(os.environ.get('SHELL', '')).name
+    if shell in ('bash', 'zsh'):
+        profiles.append(home / ('.bashrc' if shell == 'bash' else '.zshrc'))
+    for profile in profiles:
+        text = profile.read_text(encoding='utf-8') if profile.exists() else ''
+        if line not in text.splitlines():
+            with profile.open('a', encoding='utf-8') as stream:
+                stream.write('\n# W4VE\n' + line + '\n')
+    print('PATH saved for future shells. For this shell, run: ' + line)
+    print('Available immediately by its full path: ' + shlex.quote(str(command)))
 
 
 def safe_name(name):
@@ -161,7 +194,7 @@ def main():
     choice.add_argument("--archive", type=Path)
     choice.add_argument("--rollback", help="activate an already installed version")
     parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/share/w4ve")
-    parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin")
+    parser.add_argument("--bin-dir", type=Path, default=default_bin_dir())
     args = parser.parse_args()
     try:
         if args.archive:
@@ -173,6 +206,7 @@ def main():
             verified_release(release, args.rollback)
             command = activate(release, args.bin_dir)
         print("W4VE installed: %s\nExisting server processes were not restarted." % command)
+        setup_path(command)
         return 0
     except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
         print("W4VE installation refused: %s" % exc, file=sys.stderr)
