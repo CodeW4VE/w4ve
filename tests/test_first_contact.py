@@ -164,6 +164,8 @@ class InitMakesAServerOnlyWhenAsked(unittest.TestCase):
         self.assertIn("eula=true", (self.root / "eula.txt").read_text())
         text = (self.root / "w4ve.toml").read_text()
         self.assertIn("-Xms512M -Xmx3072M -jar fabric-server-launch.jar nogui", text)
+        self.assertIn('server-port=25565', (self.root / 'server.properties').read_text())
+        self.assertIn('online-mode=true', (self.root / 'server.properties').read_text())
         self.assertIn('java     = "21"', text)
 
     def test_fabric_unreachable_is_said_and_leaves_nothing_behind(self):
