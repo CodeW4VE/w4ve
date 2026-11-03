@@ -11,6 +11,17 @@ import w4ve
 
 
 class InitExperienceTests(unittest.TestCase):
+    def test_ready_message_has_connection_stop_and_next_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\ngame_dir="."\n')
+            (root / 'server.properties').write_text('server-ip=192.0.2.5\nserver-port=25566\n')
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                w4ve.show_connection(w4ve.Server(root))
+            self.assertIn('192.0.2.5:25566', out.getvalue())
+            self.assertIn('Ctrl+C', out.getvalue())
+            self.assertIn('w4ve status', out.getvalue())
+
     def test_eula_empty_reprompts_but_no_and_eof_cancel(self):
         with mock.patch('builtins.input', side_effect=['', 'maybe', 'yes']) as prompt, contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(w4ve.ask_eula())

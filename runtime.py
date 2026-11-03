@@ -577,6 +577,9 @@ class Watched:
                     if self.state == "starting" and self.handler.ready(line):
                         self.ready = True
                         self._become("running", "server says it is ready")
+                        ready_callback = getattr(self.guardian, 'on_server_ready', None)
+                        if ready_callback:
+                            threading.Thread(target=ready_callback, daemon=True).start()
                     elif self.handler.stopping(line) and not self.asked_to_stop:
                         self.asked_to_stop = True
                         self._become("stopping", "the server decided to stop")
