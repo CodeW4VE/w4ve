@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import uuid
 from terminalui import Output, Progress
 
@@ -111,6 +112,13 @@ def prepare(server, name, **options):
                 with os.fdopen(fd, 'a', encoding='utf-8') as stream:
                     stream.write(label + '\n' + detail + '\n')
                 if result.returncode:
+                    # Debian and Ubuntu ship Python without venv; say the fix,
+                    # not just "failed", because every new admin there hits it.
+                    if 'ensurepip is not available' in detail or 'No module named venv' in detail:
+                        version = '%d.%d' % sys.version_info[:2]
+                        raise ValueError(f'this Python cannot create environments: the system needs python3-venv. '
+                                         f'Install it with `sudo apt install python3-venv` (or python{version}-venv) '
+                                         f'and run the same command again; log: {log}')
                     raise ValueError('Python preparation failed; previous service interpreter preserved; log: ' + str(log))
                 progress.update(100)
                 return result
