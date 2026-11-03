@@ -49,6 +49,10 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse((self.root / 'w4ve/api-tokens.json').exists())
         metadata = json.loads((Path(configured).parents[1] / 'preparation.json').read_text())
         self.assertIn({'name': 'w4ve-prepare-fixture', 'version': '1.0'}, metadata['installed'])
+        log = Path(result['log'])
+        self.assertIn('Installing service packages', log.read_text())
+        if os.name != 'nt':
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
     def test_failed_offline_installation_keeps_previous_configuration(self):
         self.server.set_service('chat', {'command': [sys.executable, '-m', 'probe'], 'python_requires': ['missing-fixture==999']})

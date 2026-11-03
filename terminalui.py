@@ -160,7 +160,7 @@ class Output:
         self.write()
 
     def table(self, rows):
-        width = min(max((len(plain(row['name'])) for row in rows), default=0), self.width // 3)
+        width = min(max((len(plain(row['name'])) for row in rows), default=0), self.width // 2 - 2)
         for row in rows:
             name = row['name']
             if len(plain(name)) > width:
@@ -177,7 +177,7 @@ class Output:
 class Progress:
     def __init__(self, label, step=1, total=1, output=None):
         self.output = output or Output()
-        self.label = f'[{step}/{total}] {label}'
+        self.label = f'[{step}/{total}] {self.output.symbol("step")} {label}'
         self.previous = None
         self.columns = 0
 
@@ -192,7 +192,7 @@ class Progress:
                 other = self.output.active.get(id(self.output.stream))
                 if other and other is not self:
                     other.finish()
-                self.output.stream.write('\r' + text.ljust(self.columns))
+                self.output.stream.write('\r' + Style.paint(text.ljust(self.columns), Palette.title, self.output.stream))
                 self.output.stream.flush()
                 self.columns = len(text)
                 self.output.active[id(self.output.stream)] = self
