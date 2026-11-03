@@ -33,15 +33,37 @@ class FabricDependencyTests(unittest.TestCase):
                 with zipfile.ZipFile(destination, 'w') as jar:
                     jar.writestr('fabric.mod.json', json.dumps({'id': 'fabric-api', 'version': '1.0', 'environment': '*', 'depends': {'minecraft': '1.21.1'}}))
                 return destination, None
-            versions = [{'version_type': 'release', 'files': [{'primary': True, 'url': 'https://cdn.modrinth.com/fixture.jar', 'hashes': {'sha512': 'ab' * 64}}]}]
+            # First what Modrinth answered on 3-nov: a newer release with no game versions.
+            versions = [{'version_type': 'release', 'game_versions': [], 'files': [{'primary': True, 'url': 'https://cdn.modrinth.com/wrong.jar', 'hashes': {'sha512': 'cd' * 64}}]},
+                        {'version_type': 'release', 'game_versions': ['1.21.1'], 'files': [{'primary': True, 'url': 'https://cdn.modrinth.com/fixture.jar', 'hashes': {'sha512': 'ab' * 64}}]}]
             with mock.patch.object(w4ve, 'fetch', return_value=json.dumps(versions)) as fetch, \
                     mock.patch.object(w4ve, 'download', side_effect=download) as download_mock, \
                     contextlib.redirect_stdout(io.StringIO()):
                 first = sourceprep.ensure_fabric_api(server)
                 self.assertEqual(sourceprep.ensure_fabric_api(server), first)
             download_mock.assert_called_once()
+            self.assertEqual(download_mock.call_args.args[0], 'https://cdn.modrinth.com/fixture.jar')
             self.assertIn('1.21.1', fetch.call_args.args[0])
             self.assertEqual(len(list((root / 'mods').glob('*.jar'))), 1)
+
+    def test_an_unfiltered_list_falls_back_to_the_version_name(self):
+        """3-nov-2026: Modrinth ignored the filter and every game_versions was empty."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\nmc="1.21.1"\nkind="server"\n')
+            def entry(number):
+                return {'version_type': 'release', 'game_versions': [], 'version_number': number,
+                        'files': [{'primary': True, 'url': f'https://cdn.modrinth.com/{number}.jar', 'hashes': {'sha512': 'ab' * 64}}]}
+            versions = [entry('0.165.2+26.3'), entry('0.141.6+1.21.11'), entry('0.116.17+1.21.1')]
+            def download(url, destination, hashes, **kwargs):
+                with zipfile.ZipFile(destination, 'w') as jar:
+                    jar.writestr('fabric.mod.json', json.dumps({'id': 'fabric-api', 'version': '0.116.17+1.21.1', 'environment': '*', 'depends': {'minecraft': '~1.21.1'}}))
+                return destination, None
+            with mock.patch.object(w4ve, 'fetch', return_value=json.dumps(versions)), \
+                    mock.patch.object(w4ve, 'download', side_effect=download) as download_mock, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                sourceprep.ensure_fabric_api(w4ve.Server(root))
+            self.assertEqual(download_mock.call_args.args[0], 'https://cdn.modrinth.com/0.116.17+1.21.1.jar')
 
     def test_existing_incompatible_dependency_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:

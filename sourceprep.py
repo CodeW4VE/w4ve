@@ -34,21 +34,36 @@ def ensure_fabric_api(server):
         versions = json.loads(w4ve.fetch('https://api.modrinth.com/v2/project/fabric-api/version?' + query))
         if not isinstance(versions, list) or any(not isinstance(v, dict) for v in versions):
             raise ValueError('Fabric API version service returned an invalid version list')
-        files = [f for v in versions if v.get('version_type') == 'release'
+        # The filter is not enough on its own: on 3-nov-2026 Modrinth ignored
+        # it and sent every version with an empty game_versions, newest
+        # (0.165.x+26.3) first. Prefer releases that declare this Minecraft,
+        # then Fabric's own "+<minecraft>" naming, and let the jar decide.
+        releases = [v for v in versions if v.get('version_type') == 'release']
+        declared = [v for v in releases if server.mc in (v.get('game_versions') or [])]
+        named = [v for v in releases if str(v.get('version_number', '')).endswith('+' + server.mc)]
+        files = [f for v in (declared or named)
                  for f in v.get('files', []) if isinstance(f, dict) and f.get('primary')]
         if not files:
             raise ValueError(f'no stable Fabric API release for Minecraft {server.mc}')
-        selected = files[0]
-        url = selected['url']
-        if not url.startswith('https://cdn.modrinth.com/') or not selected.get('hashes', {}).get('sha512'):
-            raise ValueError('Fabric API download has no trusted URL/hash')
-        with tempfile.TemporaryDirectory(prefix='w4ve-fabric-api-') as directory:
-            source = Path(directory) / 'fabric-api.jar'
-            got, error = w4ve.download(url, source, selected['hashes'], quiet=True)
-            if got is None:
-                raise ValueError('Fabric API download failed: ' + str(error))
-            reviewed = artifact(source, 'fabric-api', server.mc)
-            data = source.read_bytes()
+        reviewed = None
+        for selected in files[:3]:
+            url = selected.get('url', '')
+            if not url.startswith('https://cdn.modrinth.com/') or not selected.get('hashes', {}).get('sha512'):
+                raise ValueError('Fabric API download has no trusted URL/hash')
+            with tempfile.TemporaryDirectory(prefix='w4ve-fabric-api-') as directory:
+                source = Path(directory) / 'fabric-api.jar'
+                got, error = w4ve.download(url, source, selected['hashes'], quiet=True)
+                if got is None:
+                    raise ValueError('Fabric API download failed: ' + str(error))
+                try:
+                    reviewed = artifact(source, 'fabric-api', server.mc)
+                except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+                    last = exc
+                    continue
+                data = source.read_bytes()
+                break
+        if reviewed is None:
+            raise last
     destination = contained(game, 'mods/fabric-api-' + reviewed['version'] + '.jar')
     if destination.exists() or destination.is_symlink():
         raise ValueError('Fabric API destination already exists; preserve it for review')
