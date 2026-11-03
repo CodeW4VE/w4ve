@@ -3009,7 +3009,10 @@ def missing_settings(server, pid):
     for declaration in declarations_for(server, pid):
         if declaration.when and not values.get(declaration.when):
             continue
-        if declaration.required and declaration.name not in values:
+        required_link = pid == 'wavechat-server' and values.get('require_link') is True
+        link_requirement = required_link and declaration.name in ('native_chat', 'discord_token')
+        missing = declaration.name not in values or (link_requirement and not values.get(declaration.name))
+        if (declaration.required or link_requirement) and missing:
             out.append(declaration)
     return out
 
@@ -3231,6 +3234,9 @@ def cmd_configure(args, index):
         if declaration.when and not values.get(declaration.when):
             continue
         known = declaration.name in values
+        required_for_link = pid == 'wavechat-server' and values.get('require_link') is True and declaration.name in ('native_chat', 'discord_token')
+        if required_for_link and not values.get(declaration.name):
+            known = False
         invalid_token = False
         if declaration.name == 'discord_token' and values.get(declaration.name):
             try:
@@ -3244,7 +3250,7 @@ def cmd_configure(args, index):
                 invalid_token = True
         if known and not args.all:
             continue
-        if returning and not args.all and not declaration.required and not declaration.when and not invalid_token:
+        if returning and not args.all and not declaration.required and not declaration.when and not invalid_token and not required_for_link:
             continue
         if not declaration.required and not args.all and not sys.stdin.isatty():
             continue
