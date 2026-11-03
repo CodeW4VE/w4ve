@@ -6650,6 +6650,16 @@ def _main(argv=None):
         except KeyboardInterrupt:
             say("\ninterrupted")
             result = 130
+        except Exception as exc:
+            if os.environ.get('W4VE_DEBUG'):
+                raise
+            # A traceback on screen is noise to an admin and the only clue for
+            # whoever fixes it: the clue goes to a file, the screen gets one line.
+            saved = save_error_log(args, exc)
+            problem(f"w4ve hit an unexpected error: {type(exc).__name__}: {exc}")
+            say(Out.dim(f"  Full detail: {saved}" if saved else "  Run it again with W4VE_DEBUG=1 to see the detail."))
+            Output(sys.stderr).then('w4ve doctor')
+            result = 1
         except SystemExit as exc:
             # An error that already said its fix ("-> w4ve init") is complete.
             if exc.code and not Out.machine and Output.cards == cards and Output.nexts == nexts:
@@ -6666,6 +6676,26 @@ def _main(argv=None):
         return result
     finally:
         Out.machine = previous_machine
+
+
+def save_error_log(args, exc):
+    """Write what went wrong to w4ve/logs in the server (or the user cache)."""
+    import traceback
+    server = None
+    with contextlib.suppress(Exception):
+        server = Server.find(getattr(args, 'dir', None))
+    folder = (Path(server.root) / "w4ve" / "logs" if server
+              else Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "w4ve" / "logs")
+    path = folder / time.strftime("error-%Y%m%d-%H%M%S.log")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"w4ve {VERSION}  {' '.join(sys.argv[1:])}\n\n"
+                        + ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
+                        encoding='utf-8')
+    except OSError:
+        return None
+    home = str(Path.home())
+    return '~' + str(path)[len(home):] if str(path).startswith(home + os.sep) else str(path)
 
 
 def machine_output(args):
