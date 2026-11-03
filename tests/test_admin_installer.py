@@ -13,11 +13,21 @@ import install
 
 class InstallerExperienceTests(unittest.TestCase):
     def test_new_install_does_not_claim_existing_servers(self):
-        with mock.patch.object(sys, 'argv', ['install.py', '--archive', 'fixture.tar.gz']), \
+        with mock.patch.object(sys, 'argv', ['install.py', '--archive', 'fixture.tar.gz', '--setup', 'none']), \
                 mock.patch.object(install, 'install', return_value=Path('/fixture/bin/w4ve')), \
                 mock.patch.object(install, 'setup_path'), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(install.main(), 0)
         self.assertNotIn('Existing server', out.getvalue())
+
+    def test_numbered_menu_runs_the_command_it_shows(self):
+        stream = io.StringIO('1\nmy server\n')
+        stream.isatty = lambda: True
+        with mock.patch.object(sys, 'stdin', stream), mock.patch.object(install.subprocess, 'run') as run, contextlib.redirect_stdout(io.StringIO()) as out:
+            run.return_value.returncode = 0
+            self.assertEqual(install.first_steps(Path('/fixture/bin/w4ve')), 0)
+        self.assertIn('2) Use an existing server', out.getvalue())
+        self.assertEqual(run.call_args.args[0], [str(Path('/fixture/bin/w4ve')), '--dir', 'my server', 'init', '--create'])
+        self.assertIn('--create', out.getvalue())
 
     def test_reuses_user_writable_bin_already_on_path(self):
         with tempfile.TemporaryDirectory() as directory:

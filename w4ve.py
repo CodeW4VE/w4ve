@@ -5808,7 +5808,8 @@ def cmd_self_update(args, index):
             return 1
         result = subprocess.run([sys.executable, str(work / "install.py"),
                                  "--archive", str(work / archive),
-                                 "--prefix", str(prefix), "--bin-dir", str(bin_dir)])
+                                 "--prefix", str(prefix), "--bin-dir", str(bin_dir),
+                                 "--setup", "none", "--no-path"])
         if result.returncode != 0:
             problem("the installer refused it; nothing was switched")
             return 1
