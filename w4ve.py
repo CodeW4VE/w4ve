@@ -5810,9 +5810,10 @@ def show_connection(server):
     if ':' in address:
         address = '[' + address + ']'
     port = properties.get('server-port') or '25565'
-    say(f"Minecraft is ready. Connect to {address}:{port}")
+    say(Output().mark('ok', f"Minecraft is ready. Connect to {address}:{port}"))
     say('For a container or remote server, use the host/public address and its mapped port.')
-    say('Ctrl+C saves and stops the server. Next: w4ve status; w4ve install <piece>.')
+    say(Out.dim('Ctrl+C saves and stops the server.'))
+    Output().card('Minecraft is ready for players', 'w4ve status')
 
 
 def cmd_run(args, index):
@@ -5845,8 +5846,14 @@ def cmd_run(args, index):
                 if guardian.stopping.wait(.5):
                     return
             show_status_board(Server(server.root), processes=[p.status() for p in guardian.watched.values()], guardian=True)
+            progress = Progress('Readiness checked', 3, 3)
+            progress.update(100)
+            progress.finish()
         guardian.on_server_ready = ready_notice
     say(Out.dim(f"guardian for {server.root.name}, Ctrl-C stops the server"))
+    progress = Progress('Starting the guardian', 1, 3)
+    progress.update(0)
+    progress.finish()
 
     def console():
         # Whatever the operator types goes to the server, exactly like the
@@ -5860,6 +5867,10 @@ def cmd_run(args, index):
     code, message = guardian.run(start_now=not args.no_start,
                                  take_over=args.take_over)
     say(message)
+    if not code:
+        Output().card('Guardian stopped', 'w4ve run')
+    else:
+        Output().next('w4ve doctor')
     return code
 
 
