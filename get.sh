@@ -63,17 +63,11 @@ with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
         bin_dir = runpy.run_path(str(work / 'install.py'))['default_bin_dir']()
     result = subprocess.run([sys.executable, str(work / "install.py"), "--archive",
                              str(work / archive), "--prefix", str(prefix),
-                             "--bin-dir", str(bin_dir)])
+                             "--bin-dir", str(bin_dir), *sys.argv[1:]])
     if result.returncode:
         sys.exit(result.returncode)
     prefix.mkdir(parents=True, exist_ok=True)
     (prefix / "install.py").write_bytes((work / "install.py").read_bytes())
 
-on_path = str(bin_dir) in os.environ.get("PATH", "").split(os.pathsep)
-print()
-if not on_path:
-    print('Run commands now with: %s' % (bin_dir / 'w4ve'))
-print("Then, in your server folder:")
-print("  w4ve init     look at it and set it up (or make a new server)")
-print("  w4ve run      start it and look after it")
+# install.py already printed the selected next step (or noninteractive help).
 PYTHON
