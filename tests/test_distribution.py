@@ -8,6 +8,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import contextlib
+from unittest import mock
 
 import install
 from tools.build_distribution import build
@@ -16,6 +18,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DistributionTests(unittest.TestCase):
+    def test_bootstrap_download_failure_has_no_traceback_or_escapes(self):
+        release = {'tag_name': 'v0.6.0', 'assets': [
+            {'name': name, 'browser_download_url': 'https://fixture.test/' + name}
+            for name in ('w4ve-0.6.0.tar.gz', 'w4ve-0.6.0.tar.gz.sha256', 'install.py')]}
+        class Stream(io.StringIO):
+            def reconfigure(self, **kwargs):
+                pass
+        code = (ROOT / 'get.sh').read_text(encoding='utf-8').split("<<'PYTHON'\n", 1)[1].rsplit('\nPYTHON', 1)[0]
+        with contextlib.redirect_stdout(Stream()), contextlib.redirect_stderr(Stream()) as errors, \
+                mock.patch.object(sys, 'platform', 'linux'), \
+                mock.patch.object(sys, 'argv', ['get.sh']), \
+                mock.patch('urllib.request.urlopen', side_effect=[io.BytesIO(json.dumps(release).encode()), OSError('fixture offline')]):
+            with self.assertRaises(SystemExit) as caught:
+                exec(compile(code, 'get.sh:python', 'exec'), {'__name__': '__capture__'})
+        self.assertEqual(caught.exception.code, 1)
+        self.assertIn('Could not download W4VE', errors.getvalue())
+        self.assertNotIn('Traceback', errors.getvalue())
+        self.assertNotIn('\033', errors.getvalue())
+
     def test_standalone_installer_loads_the_verified_shared_ui(self):
         installer = self.work / 'install.py'
         installer.write_bytes((ROOT / 'install.py').read_bytes())

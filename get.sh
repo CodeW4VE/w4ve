@@ -32,22 +32,37 @@ REPO = "https://api.github.com/repos/CodeW4VE/w4ve/releases"
 wanted = os.environ.get("W4VE_VERSION", "").lstrip("v")
 prefix = Path(os.environ.get("W4VE_PREFIX") or Path.home() / ".local/share/w4ve")
 bin_dir = Path(os.environ.get("W4VE_BIN") or Path.home() / ".local/bin")
+view = ui = None
+
+def abort(message):
+    if ui:
+        output = ui.Output(sys.stderr)
+        output.write(output.mark('bad', message))
+        output.next('curl -fsSL https://github.com/CodeW4VE/w4ve/releases/latest/download/get.sh | sh')
+    else:
+        print('W4VE error: ' + message, file=sys.stderr)
+    raise SystemExit(1)
 
 def get(url, progress=None):
     request = urllib.request.Request(url, headers={"User-Agent": "w4ve-get"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        chunks, received = [], 0
-        total = int(getattr(response, 'headers', {}).get('Content-Length') or 0)
-        while True:
-            block = response.read(65536)
-            if not block:
-                break
-            chunks.append(block)
-            received += len(block)
-            if progress:
-                progress.update(received * 100 / total if total else None,
-                                detail='%d KiB' % (received // 1024))
-        return b''.join(chunks)
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            chunks, received = [], 0
+            total = int(getattr(response, 'headers', {}).get('Content-Length') or 0)
+            while True:
+                block = response.read(65536)
+                if not block:
+                    break
+                chunks.append(block)
+                received += len(block)
+                if progress:
+                    progress.update(received * 100 / total if total else None,
+                                    detail='%d KiB' % (received // 1024))
+            return b''.join(chunks)
+    except (OSError, ValueError) as err:
+        if progress:
+            progress.finish()
+        abort('Could not download W4VE: %s' % err)
 
 try:
     release = json.loads(get(REPO + ("/tags/v" + wanted if wanted else "/latest")))
@@ -86,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
     if hashlib.sha256((work / archive).read_bytes()).hexdigest() != expected:
         if checked:
             checked.finish()
-        sys.exit("%s does not match its SHA256. Nothing was installed." % archive)
+        abort("%s does not match its SHA256. Nothing was installed." % archive)
     if checked:
         checked.update(100)
         checked.finish()
