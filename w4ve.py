@@ -422,6 +422,7 @@ mc       = "{mc}"
 java     = "{java}"          # what the SERVER runs, not this machine
 game_dir = "{game_dir}"          # subfolder Minecraft runs in, "server" under MCDR
 # start = "java -Xms8G -Xmx8G -jar fabric-server-launch.jar nogui"
+restart_policy = "on-failure" # restart crashes; stop after three failures in ten minutes
 # restart = "docker restart -t 60 <container>"
 
 [pieces]
@@ -5232,7 +5233,7 @@ def runtime_pieces(server, rt):
             command, game_dir,
             flavor=section.get("flavor"),
             stop_grace=int(section.get("stop_grace") or rt.STOP_GRACE),
-            restart=section.get("restart_policy") or "never",
+            restart=section.get("restart_policy") or "on-failure",
             watches=rt.watches_from(server.config))
     for service in rt.services_from(server.config):
         pid = owner_of(server, "services", service["name"])
