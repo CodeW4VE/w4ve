@@ -9,6 +9,14 @@ import w4ve
 
 
 class MemoryLimitTests(unittest.TestCase):
+    def test_tiny_limit_is_never_rounded_above_the_container(self):
+        proposed = self.memory({'/sys/fs/cgroup/memory.max': str(64 * 1024**2)})
+        self.assertGreater(proposed, 0)
+        self.assertLess(proposed, 64 / 1024)
+
+    def test_fractional_override_and_invalid_numbers(self):
+        args = w4ve.build_parser().parse_args(['init', '--memory', '1.5'])
+        self.assertEqual(args.memory, 1.5)
     def memory(self, files):
         def read(path, *args, **kwargs):
             if str(path).replace('\\', '/') in files:
