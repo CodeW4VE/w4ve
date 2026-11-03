@@ -99,6 +99,41 @@ JUNK_SUFFIXES = ("-sources.jar", "-dev.jar", "-javadoc.jar", "-api.jar",
 VERSION_TOKEN = re.compile(r"\d+\.\d+(?:\.\d+)?")
 
 
+# --------------------------------------------------------------------- banner
+
+# The CodeW4VE logo: a wave breaking, drawn in 4s. Each row is (indent, run, gap column, run).
+WAVE = ((6, 10, 0, 0), (2, 16, 0, 0), (1, 10, 16, 4), (0, 9, 19, 1), (0, 9, 0, 0),
+        (0, 10, 0, 0), (0, 13, 20, 2), (1, 21, 0, 0), (2, 19, 0, 0))
+# Light at the crest, deeper at the base, like the logo. 24-bit first, 256 colours as fallback.
+WAVE_RGB = ((140, 214, 250), (128, 206, 248), (116, 198, 246), (104, 190, 244), (92, 180, 242),
+            (80, 170, 240), (68, 160, 236), (58, 150, 232), (50, 140, 228))
+WAVE_256 = (117, 117, 117, 111, 111, 75, 75, 75, 33)
+
+
+def wave_lines():
+    lines = []
+    for indent, run, col, tail in WAVE:
+        row = " " * indent + "4" * run
+        if tail:
+            row = row.ljust(col) + "4" * tail
+        lines.append(row)
+    return lines
+
+
+def banner():
+    """The wave, for a person at a terminal. Scripts, pipes and NO_COLOR get nothing."""
+    if not Out.enabled:
+        return
+    truecolor = os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit")
+    say("")
+    for i, row in enumerate(wave_lines()):
+        code = ("38;2;%d;%d;%d" % WAVE_RGB[i]) if truecolor else f"38;5;{WAVE_256[i]}"
+        say("  " + Out.paint(row, code))
+    say("")
+    say("  " + Out.bold(f"W4VE {VERSION}") + Out.dim("   docs.w4ve.xyz"))
+    say("")
+
+
 # --------------------------------------------------------------------- output
 
 class Out:
@@ -1452,6 +1487,7 @@ def ask_text(question, default=""):
 
 def cmd_init(args, index):
     """Adopt the server in this folder, or make one. Look first, then act."""
+    banner()
     root = Path(args.dir or ".").resolve()
     path = root / "w4ve.toml"
     if path.exists() and not args.force:
@@ -5985,6 +6021,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not getattr(args, "run", None):
         # Plain `w4ve` is somebody asking where to start, not a mistake.
+        banner()
         parser.print_help()
         return 0
     index = ({"schema": 1, "pieces": {}, "profiles": {}}
