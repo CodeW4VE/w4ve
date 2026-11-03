@@ -3368,6 +3368,7 @@ def prepare_configured_piece(server, pid, args):
 
 
 def setup_next_step(server, pid, entry):
+    entry = server.state['pieces'].get(pid) or entry
     if pid != 'wavechat-server':
         for line in entry.get('guide') or []:
             say('  ' + line)
