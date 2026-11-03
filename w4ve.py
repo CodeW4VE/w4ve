@@ -3032,10 +3032,13 @@ def _pick(options, title, current=None):
         say(f"  {number:>2}. {label}{Out.dim(mark)}")
     say()
     while True:
-        answer = _prompt("number", "1" if not current else None)
+        default_number = next((str(i) for i, (value, _) in enumerate(options, 1) if value == current), '1')
+        answer = _prompt("number", default_number)
         if answer is None:
             return current
         try:
+            if int(answer) < 1:
+                raise ValueError()
             chosen = options[int(answer) - 1]
         except (ValueError, IndexError):
             problem("pick one of the numbers above")
@@ -3046,6 +3049,8 @@ def _pick(options, title, current=None):
 def _ask_one(declaration, current, context, server, pid, args):
     """Ask for one setting, going and looking first when it can."""
     module = settings_module()
+    if current is None and not declaration.secret:
+        current = declaration.default
     say()
     say(Out.bold(declaration.title))
     for line in module._wrap(declaration.help, 74):

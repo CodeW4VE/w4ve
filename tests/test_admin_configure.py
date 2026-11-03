@@ -12,6 +12,14 @@ import piecesettings
 
 
 class ConfigureExperienceTests(unittest.TestCase):
+    def test_prompt_shows_and_accepts_declared_defaults(self):
+        for kind, value in [('path', 'auto'), ('int', 7), ('path', 'python3')]:
+            declaration = piecesettings.Declaration({'name': 'example', 'type': kind, 'default': value, 'help': 'Help'})
+            with mock.patch.object(w4ve, '_prompt', side_effect=lambda question, default: str(default)) as prompt, contextlib.redirect_stdout(io.StringIO()):
+                actual = w4ve._ask_one(declaration, None, {}, None, 'demo', None)
+            self.assertEqual(actual, value)
+            self.assertEqual(prompt.call_args.args[1], value)
+
     def test_setup_count_distinguishes_required_from_optional(self):
         server = mock.Mock()
         server.state = {'pieces': {'demo': {}}}
