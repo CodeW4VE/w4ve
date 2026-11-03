@@ -6205,7 +6205,7 @@ def build_parser():
         sub = subparsers.add_parser(
             name, description=help_text,
             **({"help": help_text} if name in EVERYDAY else {}))
-        sub.set_defaults(run=function)
+        sub.set_defaults(run=function, cli_command=name)
         return sub
 
     init = add("init", cmd_init,
@@ -6525,12 +6525,13 @@ def _main(argv=None):
 
 def machine_output(args):
     """Artifacts and child-process streams keep their exact public format."""
+    command = args.cli_command
     return (bool(getattr(args, 'json', False))
-            or args.command == 'exec-service'
-            or (args.command == 'help' and getattr(args, 'names', False))
-            or (args.command == 'api' and args.action == 'get')
-            or (args.command == 'source' and args.action == 'status')
-            or (args.command == 'http' and (not args.out or args.flavour == 'check' or args.dry_run)))
+            or command == 'exec-service'
+            or (command == 'help' and getattr(args, 'names', False))
+            or (command == 'api' and args.action == 'get')
+            or (command == 'source' and args.action == 'status')
+            or (command == 'http' and (not args.out or args.flavour == 'check' or args.dry_run)))
 
 
 def command_card(args):
@@ -6550,9 +6551,9 @@ def command_card(args):
                 'console': 'Console detached', 'logs': 'Requested logs displayed',
                 'help': 'Command help displayed', 'self-update': 'W4VE update reviewed'}
     command = {'stop': 'w4ve start', 'help': 'w4ve init', 'search': 'w4ve info <piece>',
-               'info': 'w4ve install <piece>', 'pack': 'w4ve install <file.w4ve>'}.get(args.command, 'w4ve status')
+               'info': 'w4ve install <piece>', 'pack': 'w4ve install <file.w4ve>'}.get(args.cli_command, 'w4ve status')
     done = ('Plan reviewed; no changes applied' if getattr(args, 'dry_run', False)
-            else messages.get(args.command, 'Command completed'))
+            else messages.get(args.cli_command, 'Command completed'))
     Output().card(done, command)
 
 
