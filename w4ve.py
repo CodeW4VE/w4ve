@@ -3331,6 +3331,24 @@ def prepare_configured_piece(server, pid, args):
         if result:
             problem('chat capture is not ready; repair with `w4ve source prepare --chat`')
             return result
+        if pid == 'wavechat-server':
+            from pairing import contained
+            _companion_settings(contained(server.root / server.game_dir, COMPANION_CONFIG),
+                                options={'native_capture_channel': ''})
+            entry = server.state['pieces'].setdefault(pid, {})
+            entry['capture_owner'] = 'bridge'
+            entry['pending_restart'] = True
+            server.save_state()
+    elif pid == 'wavechat-server' and server.state['pieces'].get(pid, {}).get('capture_owner') == 'bridge':
+        from pairing import contained
+        import sourceprep
+        if (server.config.get('bridge') or {}).get('enabled') is True:
+            sourceprep.configure_source(server, False, (server.config.get('bridge') or {}).get('retention', 300))
+        _companion_settings(contained(server.root / server.game_dir, COMPANION_CONFIG),
+                            options={'native_capture_channel': 'general'})
+        server.state['pieces'][pid].pop('capture_owner')
+        server.state['pieces'][pid]['pending_restart'] = True
+        server.save_state()
     return 0
 
 

@@ -68,18 +68,23 @@ class AutomaticSetupTests(unittest.TestCase):
     def test_capture_opt_in_runs_real_source_command_once(self):
         server = mock.Mock(root=Path('.'))
         server.config = {}
+        server.game_dir = '.'
+        server.state = {'pieces': {}}
         server.settings_of.return_value = {'capture_game_chat': True}
-        with mock.patch.object(w4ve, 'cmd_source', return_value=0) as source, contextlib.redirect_stdout(io.StringIO()) as out:
+        with mock.patch.object(w4ve, '_companion_settings') as companion, mock.patch.object(w4ve, 'cmd_source', return_value=0) as source, contextlib.redirect_stdout(io.StringIO()) as out:
             code = w4ve.prepare_configured_piece(server, 'wavechat-server', argparse.Namespace(dry_run=False))
         self.assertEqual(code, 0)
         source.assert_called_once()
         self.assertTrue(source.call_args.args[0].chat)
         self.assertTrue(source.call_args.args[0].yes)
         self.assertIn('w4ve source prepare --chat', out.getvalue())
+        self.assertEqual(companion.call_args.kwargs['options'], {'native_capture_channel': ''})
+        self.assertEqual(server.state['pieces']['wavechat-server']['capture_owner'], 'bridge')
 
     def test_no_capture_or_dry_run_never_prepares_source(self):
         server = mock.Mock(root=Path('.'))
         server.config = {}
+        server.state = {'pieces': {}}
         with mock.patch.object(w4ve, 'cmd_source') as source:
             for settings, dry in [({}, False), ({'capture_game_chat': False}, False), ({'capture_game_chat': True}, True)]:
                 server.settings_of.return_value = settings
@@ -89,6 +94,7 @@ class AutomaticSetupTests(unittest.TestCase):
     def test_service_is_prepared_after_configuration_with_one_confirmation(self):
         server = mock.Mock(root=Path('.'))
         server.config = {'services': {'hub': {'python_requires': ['fastapi'], 'command': ['python3', '-m', 'hub']}}}
+        server.state = {'pieces': {}}
         server.settings_of.return_value = {}
         with mock.patch.object(w4ve, 'owner_of', return_value='wavechat-server'), \
                 mock.patch('serviceprep.plan', return_value={'requirements': ['fastapi'], 'extras': []}), \
