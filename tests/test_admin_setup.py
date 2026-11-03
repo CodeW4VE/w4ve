@@ -11,6 +11,13 @@ import w4ve
 
 
 class AutomaticSetupTests(unittest.TestCase):
+    def test_pending_restart_names_the_command_without_a_guardian(self):
+        server = mock.Mock(pending=['wavechat-server'])
+        server.config = {}
+        with mock.patch.object(w4ve, 'runtime_module', return_value=None), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(w4ve.report_pending(server, 1, argparse.Namespace(dry_run=False)), 0)
+        self.assertIn('Restart with `w4ve run`', out.getvalue())
+
     def test_source_error_keeps_the_concrete_reason(self):
         with mock.patch.object(w4ve, 'need_server', return_value=mock.Mock()), \
                 mock.patch('sourceprep.plan', side_effect=ValueError('Fabric loader 0.15 is too old')), \
