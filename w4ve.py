@@ -1961,8 +1961,8 @@ def offer_configure(server, pids, args, index):
         if not missing:
             continue
         say()
-        if ask(f"{pid} needs {len(missing)} answer{'s' if len(missing) != 1 else ''} "
-               "to work. Answer now?", default=True):
+        if ask(f"Set up {pid} now? {len(missing)} required answer{'s' if len(missing) != 1 else ''}, "
+               "plus optional settings", default=True):
             cmd_configure(argparse.Namespace(
                 id=pid, all=False, show=False, set=None, dry_run=False,
                 yes=False, dir=str(server.root)), index)
@@ -3713,8 +3713,8 @@ def finish_install(server, pid, args):
     missing = missing_settings(server, pid)
     if missing and sys.stdin.isatty() and not args.dry_run:
         say()
-        say(Out.bold(f"{pid} needs {len(missing)} thing"
-                     f"{'s' if len(missing) != 1 else ''} told to it."))
+        say(Out.bold(f"{pid}: {len(missing)} required answer"
+                     f"{'s' if len(missing) != 1 else ''}, plus optional settings."))
         if ask("answer them now?", default=True):
             configure_args = argparse.Namespace(
                 id=pid, all=False, show=False, set=None,

@@ -1,4 +1,5 @@
 import contextlib
+import argparse
 import io
 from pathlib import Path
 import sys
@@ -11,6 +12,15 @@ import piecesettings
 
 
 class ConfigureExperienceTests(unittest.TestCase):
+    def test_setup_count_distinguishes_required_from_optional(self):
+        server = mock.Mock()
+        server.state = {'pieces': {'demo': {}}}
+        with mock.patch.object(w4ve, 'missing_settings', return_value=[object()]), \
+                mock.patch.object(sys.stdin, 'isatty', return_value=True), \
+                mock.patch.object(w4ve, 'ask', return_value=False), contextlib.redirect_stdout(io.StringIO()) as out:
+            w4ve.finish_install(server, 'demo', argparse.Namespace(dry_run=False))
+        self.assertIn('1 required answer, plus optional settings', out.getvalue())
+
     def test_asset_plan_is_one_summary_with_full_plan_command(self):
         actions = [{'kind': 'asset', 'dest': 'w4ve/service/hub/module%s.py' % n} for n in range(40)]
         summary = w4ve.asset_plan_summary(actions)
