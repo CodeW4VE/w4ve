@@ -76,6 +76,10 @@ cd build/distribution && sha256sum -c w4ve-0.6.0.tar.gz.sha256 && cd ../..
 python3 install.py --archive build/distribution/w4ve-0.6.0.tar.gz
 ```
 
+For release assets, use the generated `build/distribution/install.py` alongside
+the archive and checksum. It embeds the shared terminal UI from `terminalui.py`
+so bootstrap downloads use the same progress, colors and plain-text behavior.
+
 The build is reproducible: the same checkout gives the same archive, byte for
 byte, on any machine. The archive carries every runtime module (`w4ve.py`,
 `runtime.py`, `package.py`, the API, identity, the MCDR compatibility layer,
