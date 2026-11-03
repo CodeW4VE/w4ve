@@ -30,5 +30,36 @@ class DiscordTokenFormatCase(unittest.TestCase):
             self.assertIsNone(w4ve.DISCORD_TOKEN.fullmatch(wrong), wrong)
 
 
+class RunnableHereCase(unittest.TestCase):
+    """The next step printed after init has to work when pasted as it is."""
+
+    def test_from_another_folder_it_says_cd_first(self):
+        import os
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as home:
+            server = (Path(home) / 'server').resolve()
+            server.mkdir()
+            here = os.getcwd()
+            os.chdir(home)
+            try:
+                with mock.patch.object(w4ve.shutil, 'which', return_value='/usr/bin/w4ve'):
+                    self.assertEqual(w4ve.runnable_here(server, 'w4ve run'),
+                                     f"cd {w4ve.shlex.quote(str(server))} && w4ve run")
+                os.chdir(server)
+                with mock.patch.object(w4ve.shutil, 'which', return_value='/usr/bin/w4ve'):
+                    self.assertEqual(w4ve.runnable_here(server, 'w4ve run'), 'w4ve run')
+            finally:
+                os.chdir(here)
+
+    def test_a_shell_without_w4ve_on_path_gets_the_full_path(self):
+        import os
+        from unittest import mock
+        root = Path.cwd().resolve()
+        with mock.patch.dict(os.environ, {'W4VE_COMMAND': '/home/a/.local/bin/w4ve'}), \
+                mock.patch.object(w4ve.shutil, 'which', return_value=None):
+            self.assertEqual(w4ve.runnable_here(root, 'w4ve run'), '/home/a/.local/bin/w4ve run')
+
+
 if __name__ == '__main__':
     unittest.main()

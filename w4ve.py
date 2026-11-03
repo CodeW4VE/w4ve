@@ -47,6 +47,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -1521,6 +1522,27 @@ def ask_eula():
         say('EULA not accepted. Enter does not accept it; type yes to accept or no to cancel.')
 
 
+def runnable_here(root, command):
+    """`command` as it has to be typed from where the person is standing.
+
+    Found by the automated new-admin test: the installer made ~/server and
+    said "w4ve run" to a shell sitting in ~, which answers "no w4ve.toml".
+    And a shell that ran the installer does not have w4ve on PATH yet.
+    """
+    try:
+        here = Path.cwd().resolve()
+        if here != root and root not in here.parents:
+            command = f'cd {shlex.quote(str(root))} && {command}'
+    except OSError:
+        pass
+    if command.startswith('w4ve ') or ' && w4ve ' in command:
+        # The installer says where it put the command; its shell has no PATH yet.
+        installed = os.environ.get('W4VE_COMMAND')
+        if installed and shutil.which('w4ve') is None:
+            command = command.replace('w4ve ', shlex.quote(installed) + ' ', 1)
+    return command
+
+
 def cmd_init(args, index):
     """Adopt the server in this folder, or make one. Look first, then act."""
     banner()
@@ -1569,7 +1591,7 @@ def cmd_init(args, index):
         say(f"  MCDReforged, with {len(plugins)} plugin{'s' if len(plugins) != 1 else ''}")
     if mc:
         say(f"  Minecraft {mc}" + (Out.dim(f"  ({how})") if not args.mc and how else ""))
-    else:
+    elif not create:
         say("  Minecraft version: could not tell")
     if mods:
         say(f"  {len(mods)} mod{'s' if len(mods) != 1 else ''} in {game_dir}/mods")
@@ -1710,7 +1732,7 @@ def cmd_init(args, index):
     elif args.client:
         Output().card('Game instance configured', 'w4ve search <text>')
     else:
-        Output().card('Server configuration saved', 'w4ve run')
+        Output().card('Server configuration saved', runnable_here(root, 'w4ve run'))
     return 0
 
 
@@ -5929,11 +5951,13 @@ def cmd_run(args, index):
     threading.Thread(target=console, daemon=True).start()
     code, message = guardian.run(start_now=not args.no_start,
                                  take_over=args.take_over)
-    say(message)
     if not code:
+        say(message)
         Output().card('Guardian stopped', 'w4ve run')
     else:
-        Output().next('w4ve doctor')
+        problem(message)
+        if '`w4ve ' not in message:
+            Output().next('w4ve doctor')
     return code
 
 
