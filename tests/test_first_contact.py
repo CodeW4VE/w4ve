@@ -161,6 +161,9 @@ class InitMakesAServerOnlyWhenAsked(unittest.TestCase):
                 self.root, mc="1.21", create=True, accept_eula=True, memory=3), None)
         self.assertEqual(code, 0, out)
         self.assertEqual((self.root / w4ve.LAUNCHER).read_bytes(), b"launcher")
+        for step in ('[1/3]', '[2/3]', '[3/3]', 'Next step:', 'w4ve run'):
+            self.assertIn(step, out)
+        self.assertNotIn('\033', out)
         self.assertIn("eula=true", (self.root / "eula.txt").read_text())
         text = (self.root / "w4ve.toml").read_text()
         self.assertIn("-Xms512M -Xmx3072M -jar fabric-server-launch.jar nogui", text)

@@ -129,6 +129,22 @@ def note(text):
     Output().write(Output().mark('warn', text))
 
 
+_download_task = threading.local()
+
+
+@contextlib.contextmanager
+def task(label, step, total):
+    progress = Progress(label, step, total)
+    previous = getattr(_download_task, 'current', None)
+    _download_task.current = progress
+    progress.update(0)
+    try:
+        yield progress
+    finally:
+        progress.finish()
+        _download_task.current = previous
+
+
 def ask(question, default=False):
     """One validated yes/no vocabulary; scripts keep the conservative default."""
     if not sys.stdin.isatty():
@@ -1051,6 +1067,11 @@ def download(url, dest, expected_hashes=None, quiet=False):
     handle, temp = tempfile.mkstemp(dir=dest.parent, suffix=".part")
     os.close(handle)
     temp = Path(temp)
+    progress = getattr(_download_task, 'current', None)
+    own_progress = progress is None and not quiet
+    if own_progress:
+        progress = Progress('Downloading ' + dest.name)
+        progress.update(0)
     try:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(request, timeout=120) as response:
@@ -1063,11 +1084,9 @@ def download(url, dest, expected_hashes=None, quiet=False):
                         break
                     fh.write(block)
                     done += len(block)
-                    if not quiet and total and sys.stdout.isatty():
-                        percent = done * 100 // total
-                        print(f"\r  {dest.name}  {percent:3d}%", end="")
-        if not quiet and sys.stdout.isatty():
-            print("\r" + " " * 60 + "\r", end="")
+                    if progress:
+                        progress.update(done * 100 / total if total else None,
+                                        detail=f'{done // 1024} KiB')
         good, algorithm = verify(temp, expected_hashes)
         if good is False:
             temp.unlink(missing_ok=True)
@@ -1078,10 +1097,15 @@ def download(url, dest, expected_hashes=None, quiet=False):
         # runs as a different user than whoever ran this command.
         os.chmod(temp, 0o644 & ~_umask())
         shutil.move(str(temp), str(dest))
+        if progress:
+            progress.update(100)
         return digest, None
     except (urllib.error.URLError, TimeoutError, OSError) as err:
         temp.unlink(missing_ok=True)
         return None, str(err)
+    finally:
+        if own_progress:
+            progress.finish()
 
 
 class SetupFailure(RuntimeError):
@@ -1567,7 +1591,7 @@ def cmd_init(args, index):
             say('1) Minecraft 1.21.1 (recommended)')
             say('2) Minecraft 26.3')
             while True:
-                selected = ask_text('Minecraft version or number (--mc)', default='1')
+                selected = ask_text('Minecraft version or number (--mc)', default='1.21.1')
                 mc = {'1': '1.21.1', '2': '26.3'}.get(selected, selected)
                 if re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,2}(?:\.[0-9]{1,2})?', mc):
                     break
@@ -1622,7 +1646,9 @@ def cmd_init(args, index):
                     "(--accept-eula says you do)")
             return 1
         try:
-            url, version = fabric_launcher_url(mc)
+            with task('Finding Fabric for Minecraft ' + mc, 1, 3) as progress:
+                url, version = fabric_launcher_url(mc)
+                progress.update(100)
         except LookupError as err:
             problem(str(err))
             return 1
@@ -1630,7 +1656,8 @@ def cmd_init(args, index):
             problem(f"cannot reach Fabric's servers to download the launcher: {err}")
             return 1
         (game / "mods").mkdir(parents=True, exist_ok=True)
-        _, error = download(url, game / LAUNCHER)
+        with task('Downloading Fabric launcher for Minecraft ' + mc, 2, 3):
+            _, error = download(url, game / LAUNCHER)
         if error:
             problem(f"downloading the Fabric launcher failed: {error}")
             return 1
@@ -1655,6 +1682,10 @@ def cmd_init(args, index):
             'start    = %s' % json.dumps(start))
     root.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding='utf-8')
+    if create:
+        progress = Progress('Saving server configuration', 3, 3)
+        progress.update(100)
+        progress.finish()
     say(f"{Out.ok('ok')}  wrote {path}")
     if found:
         say(Out.dim(f"    game_dir = \"{game_dir}\", because {found}"))
@@ -1670,12 +1701,11 @@ def cmd_init(args, index):
         say("MCDR is still the one that starts this server. When you want W4VE to:")
         say(f"  {Out.bold('w4ve migrate mcdr plan')}  every step, and the way back")
         say(Out.dim("  nothing of MCDR is moved; going back is starting MCDR again"))
+        Output().card('Server configuration saved; MCDR remains in charge', 'w4ve migrate mcdr plan')
     elif args.client:
-        say(f"Next: {Out.bold('w4ve install <piece>')}  (`w4ve search <text>` finds one)")
+        Output().card('Game instance configured', 'w4ve search <text>')
     else:
-        say(f"Next: {Out.bold('w4ve run')}  starts the server and looks after it")
-        say(Out.dim("  `w4ve install <piece>` adds something, "
-                    "`w4ve search <text>` finds it, `w4ve doctor` checks everything"))
+        Output().card('Server configuration saved', 'w4ve run')
     return 0
 
 
