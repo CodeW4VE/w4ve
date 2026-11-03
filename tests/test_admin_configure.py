@@ -56,6 +56,42 @@ class ConfigureExperienceTests(unittest.TestCase):
             self.assertEqual(w4ve.cmd_configure(args, None), 0)
         self.assertEqual([c.args[0].name for c in ask.call_args_list], ['public_url'])
 
+    def first_configure(self, block_answer):
+        declarations = piecesettings.declarations_of({'settings': [
+            {'name': 'native_chat', 'type': 'bool', 'default': True, 'title': 'Native chat', 'help': 'Chat'},
+            {'name': 'public_url', 'type': 'url', 'required': True, 'title': 'Public address', 'help': 'Address'},
+            {'name': 'uploads', 'type': 'bool', 'default': True, 'title': 'Uploads', 'help': 'Uploads'}]})
+        server = mock.Mock(root=Path('.'))
+        server.state = {'pieces': {'demo': {}}}
+        server.settings_of.return_value = {}
+        with mock.patch.object(w4ve, 'need_server', return_value=server), \
+                mock.patch.object(w4ve, 'declarations_for', return_value=declarations), \
+                mock.patch.object(w4ve, '_ask_one', side_effect=['https://example.test', False, False]) as ask_one, \
+                mock.patch.object(w4ve, 'ask', return_value=block_answer) as block, \
+                mock.patch.object(w4ve, 'missing_settings', return_value=[]), \
+                mock.patch.object(w4ve, 'prepare_configured_piece', return_value=0), \
+                mock.patch.object(w4ve, '_configure_pairing', return_value=0), \
+                mock.patch.object(w4ve, 'setup_next_step'), \
+                mock.patch.object(sys.stdin, 'isatty', return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            args = argparse.Namespace(id='demo', show=False, dry_run=False, set=None, all=False)
+            self.assertEqual(w4ve.cmd_configure(args, None), 0)
+        return [c.args[0].name for c in ask_one.call_args_list], ask_one, block, out.getvalue()
+
+    def test_first_run_asks_the_required_ones_and_offers_the_rest_as_a_block(self):
+        asked, ask_one, block, out = self.first_configure(False)
+        self.assertEqual(asked, ['public_url'])
+        self.assertEqual(ask_one.call_args.kwargs['position'], '[1/1] ')
+        self.assertIn('Go through the optional ones now?', block.call_args.args[0])
+        self.assertIn('2 optional settings', out)
+        self.assertIn('Native chat, Uploads', out)
+        self.assertIn('w4ve configure demo --all', out)
+
+    def test_saying_yes_to_the_block_asks_each_optional_one(self):
+        asked, ask_one, _, _ = self.first_configure(True)
+        self.assertEqual(asked, ['public_url', 'native_chat', 'uploads'])
+        self.assertEqual(ask_one.call_args.kwargs['position'], '[3/3] ')
+
     def test_secret_file_and_variable_are_resolved_without_printing_them(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'token'

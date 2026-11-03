@@ -3373,9 +3373,11 @@ def cmd_configure(args, index):
     returning = any(d.required and d.name in values for d in declarations)
     ordered = sorted(declarations, key=lambda d: 0 if d.required and not d.when else 1)
 
-    def will_ask(d):
+    def will_ask(d, offered=False):
         """The same skips as the loop below, to say "question 3 of 7"."""
         if d.when and not values.get(d.when):
+            return False
+        if not d.required and not args.all and not (offered or optional_block):
             return False
         known = d.name in values and not (
             pid == 'wavechat-server' and values.get('require_link') is True
@@ -3386,6 +3388,7 @@ def cmd_configure(args, index):
             return False
         return d.required or args.all or sys.stdin.isatty()
 
+    optional_block = None
     for number, declaration in enumerate(ordered):
         if declaration.when and not values.get(declaration.when):
             continue
@@ -3410,6 +3413,24 @@ def cmd_configure(args, index):
             continue
         if not declaration.required and not args.all and not sys.stdin.isatty():
             continue
+        if not declaration.required and not required_for_link and not invalid_token and not args.all:
+            # Twelve questions in a row wore the 2-nov admin out before the one
+            # that mattered. The required ones come first; the rest have
+            # defaults that work, so they are offered once, as a block.
+            if optional_block is None:
+                rest = [d for d in ordered[number:] if not d.required and will_ask(d, offered=True)]
+                if not rest:
+                    optional_block = False
+                    continue
+                say()
+                say(Out.bold(f"{len(rest)} optional setting{'s' if len(rest) != 1 else ''} "
+                             "already have defaults that work") + Out.dim(":"))
+                say(Out.dim('  ' + ', '.join(d.title for d in rest)))
+                optional_block = ask("Go through the optional ones now?", default=False)
+                if not optional_block:
+                    say(Out.dim(f"    later: w4ve configure {pid} --all"))
+            if not optional_block:
+                continue
         # Recounted each time: an answer can open questions that depend on it.
         total = asked + 1 + sum(1 for later in ordered[number + 1:] if will_ask(later))
         answer = _ask_one(declaration, values.get(declaration.name), values,
