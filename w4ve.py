@@ -3583,6 +3583,12 @@ def package_module():
         return None
 
 
+def asset_plan_summary(actions):
+    assets = [action for action in actions if action['kind'] == 'asset']
+    folders = sorted({str(Path(action['dest']).parent) for action in assets})
+    return f"  {len(assets)} service files in {len(folders)} folders (full file plan: w4ve install <package> --dry-run)" if assets else ''
+
+
 def install_packages(server, paths, args, report=True):
     """Install `.w4ve` files: a piece that arrives whole, second half included.
 
@@ -3616,7 +3622,12 @@ def install_packages(server, paths, args, report=True):
             return 1
 
         already = server.installed(manifest.id)
+        summary = asset_plan_summary(actions)
+        if summary and not args.dry_run:
+            say(summary)
         for action in actions:
+            if action['kind'] == 'asset' and not args.dry_run:
+                continue
             if action["kind"] == "service":
                 say(f"  service   {action['name']}  "
                     + Out.dim(" ".join(action["component"]["command"])))
