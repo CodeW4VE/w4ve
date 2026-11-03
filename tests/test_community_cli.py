@@ -169,7 +169,7 @@ class AnInviteAndAJoin(unittest.TestCase):
         settings = (self.new_root / "server" / w4ve.COMPANION_CONFIG).read_text()
         parsed = json.loads("\n".join(line for line in settings.splitlines() if not line.strip().startswith("//")))
         self.assertEqual(parsed, {"native_relay": True, "native_capture_channel": "general"})
-        self.assertIn("#general", out)
+        self.assertIn("WaveChat community channel general (not a Discord channel)", out)
 
     def test_an_edited_companion_config_keeps_everything_else(self):
         path = self.new_root / "server" / w4ve.COMPANION_CONFIG
