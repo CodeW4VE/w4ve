@@ -48,6 +48,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -5536,6 +5537,29 @@ def cmd_source(args, index):
         return 1
 
 
+def show_connection(server):
+    properties = {}
+    try:
+        for line in (server.root / server.game_dir / 'server.properties').read_text(encoding='utf-8').splitlines():
+            if '=' in line and not line.lstrip().startswith('#'):
+                key, value = line.split('=', 1)
+                properties[key.strip()] = value.strip()
+    except OSError:
+        pass
+    address = properties.get('server-ip') or ''
+    if not address:
+        try:
+            address = socket.gethostbyname(socket.gethostname())
+        except OSError:
+            address = '127.0.0.1'
+    if ':' in address:
+        address = '[' + address + ']'
+    port = properties.get('server-port') or '25565'
+    say(f"Minecraft is ready. Connect to {address}:{port}")
+    say('For a container or remote server, use the host/public address and its mapped port.')
+    say('Ctrl+C saves and stops the server. Next: w4ve status; w4ve install <piece>.')
+
+
 def cmd_run(args, index):
     """Own the server in the foreground, which is what a container wants."""
     rt = need_runtime()
@@ -5556,6 +5580,8 @@ def cmd_run(args, index):
                  "under [server]")
             return 2
     guardian.echo = not args.quiet
+    if not args.quiet:
+        guardian.on_server_ready = lambda: show_connection(server)
     say(Out.dim(f"guardian for {server.root.name}, Ctrl-C stops the server"))
 
     def console():
