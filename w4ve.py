@@ -4961,7 +4961,7 @@ def cmd_join(args, index):
     if isinstance(channel, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", channel):
         try:
             _companion_settings(contained(game_root, COMPANION_CONFIG), channel)
-            say(Out.dim(f"  WaveChat here receives the community's chat and sends this server's to #{channel}"))
+            say(Out.dim(f"  WaveChat here receives the community's chat and sends this server's to the WaveChat community channel {channel} (not a Discord channel)"))
         except (ValueError, OSError) as exc:
             problem(f"could not turn on WaveChat's relay in {COMPANION_CONFIG}: {exc}")
     else:
