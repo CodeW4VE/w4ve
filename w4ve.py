@@ -3328,7 +3328,10 @@ def prepare_configured_piece(server, pid, args):
         options = {key: values[key] for key in ('require_link', 'link_discord_url') if key in values}
         if options:
             from pairing import contained
-            _companion_settings(contained(server.root / server.game_dir, COMPANION_CONFIG), options=options)
+            changed = _companion_settings(contained(server.root / server.game_dir, COMPANION_CONFIG), options=options)
+            if changed and pid in server.state['pieces']:
+                server.state['pieces'][pid]['pending_restart'] = True
+                server.save_state()
     if values.get('capture_game_chat') is True:
         say('Preparing public chat capture: w4ve source prepare --chat --yes')
         result = cmd_source(argparse.Namespace(action='prepare', dir=str(server.root),
@@ -4780,18 +4783,21 @@ def _companion_settings(path, channel=None, *, options=None):
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         body = ",\n".join(f'  "{key}": {value}' for key, value in wanted.items())
-        path.write_text("{\n  // Written by `w4ve join`. Every other option is described in the\n"
+        path.write_text("{\n  // Written by w4ve. Every other option is described in the\n"
                         "  // file WaveChat writes; absent means its default.\n"
                         + body + "\n}\n", encoding="utf-8")
-        return
+        return True
     text = path.read_text(encoding="utf-8")
+    before = text
     for key, value in wanted.items():
         pattern = re.compile(r'("%s"\s*:\s*)("(?:[^"\\]|\\.)*"|true|false)' % key)
         if pattern.search(text):
             text = pattern.sub(lambda match: match.group(1) + value, text, count=1)
         else:
             text = text.replace("{", '{\n  "%s": %s,' % (key, value), 1)
-    path.write_text(text, encoding="utf-8")
+    if text != before:
+        path.write_text(text, encoding="utf-8")
+    return text != before
 
 
 def _paired_piece(server, wanted=None):
