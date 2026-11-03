@@ -20,6 +20,7 @@ import shlex
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -58,6 +59,25 @@ TIMER_TIMEOUT = 300
 STORAGE_EVERY = 300
 
 CONSOLE_CAP = 8 * 1024 * 1024
+
+
+class ConsoleOutput:
+    """Compact only successful launcher chatter; raw logs/events stay intact."""
+    def __init__(self):
+        self.libraries = 0
+
+    def write(self, name, line):
+        if name == 'server' and re.match(r'^(?:Downloading|Unpacking|Extracting)\s+\S', line):
+            self.libraries += 1
+            if sys.stdout.isatty():
+                print('\rPreparing Minecraft libraries: %d files' % self.libraries, end='', flush=True)
+            elif self.libraries == 1:
+                print('Preparing Minecraft libraries...', flush=True)
+            return
+        if self.libraries:
+            print(('\r' if sys.stdout.isatty() else '') + 'Minecraft libraries prepared: %d files' % self.libraries, flush=True)
+            self.libraries = 0
+        print(line if name == 'server' else '[%s] %s' % (name, line), flush=True)
 
 
 def now():
@@ -1426,8 +1446,9 @@ class Guardian:
 
     def broadcast(self, name, line):
         if self.echo:
-            print(line if name == "server" else "[%s] %s" % (name, line),
-                  flush=True)
+            if not hasattr(self, '_console_output'):
+                self._console_output = ConsoleOutput()
+            self._console_output.write(name, line)
         payload = json.dumps({"event": "console", "process": name,
                               "line": line}) + "\n"
         with self.listeners_lock:
