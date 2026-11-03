@@ -18,7 +18,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 exec python3 - "$@" <<'PYTHON'
-import hashlib, json, os, subprocess, sys, tempfile, urllib.request
+import hashlib, json, os, runpy, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 
 # Piped, Python would hold its own lines back and print them after install.py's.
@@ -33,10 +33,21 @@ wanted = os.environ.get("W4VE_VERSION", "").lstrip("v")
 prefix = Path(os.environ.get("W4VE_PREFIX") or Path.home() / ".local/share/w4ve")
 bin_dir = Path(os.environ.get("W4VE_BIN") or Path.home() / ".local/bin")
 
-def get(url):
+def get(url, progress=None):
     request = urllib.request.Request(url, headers={"User-Agent": "w4ve-get"})
     with urllib.request.urlopen(request, timeout=120) as response:
-        return response.read()
+        chunks, received = [], 0
+        total = int(getattr(response, 'headers', {}).get('Content-Length') or 0)
+        while True:
+            block = response.read(65536)
+            if not block:
+                break
+            chunks.append(block)
+            received += len(block)
+            if progress:
+                progress.update(received * 100 / total if total else None,
+                                detail='%d KiB' % (received // 1024))
+        return b''.join(chunks)
 
 try:
     release = json.loads(get(REPO + ("/tags/v" + wanted if wanted else "/latest")))
@@ -49,18 +60,40 @@ for name in (archive, archive + ".sha256", "install.py"):
     if name not in assets:
         sys.exit("The W4VE %s release has no %s, so it cannot be installed this way." % (version, name))
 
-print("[1/4] Downloading W4VE %s" % version)
 with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
     work = Path(work)
-    for name in (archive, archive + ".sha256", "install.py"):
-        (work / name).write_bytes(get(assets[name]))
+    (work / 'install.py').write_bytes(get(assets['install.py']))
+    installer = runpy.run_path(str(work / 'install.py'))
+    ui = installer.get('terminal_ui', lambda: None)()
+    view = ui.Output() if ui else None
+    progress = ui.Progress('Downloading W4VE ' + version, 1, 4, view) if ui else None
+    if progress:
+        progress.update(0)
+    else:
+        print('[1/4] Downloading W4VE %s' % version)
+    try:
+        (work / archive).write_bytes(get(assets[archive], progress))
+        (work / (archive + '.sha256')).write_bytes(get(assets[archive + '.sha256']))
+        if progress:
+            progress.update(100)
+    finally:
+        if progress:
+            progress.finish()
+    checked = ui.Progress('Checking archive checksum', 2, 4, view) if ui else None
+    if checked:
+        checked.update(0)
     expected = (work / (archive + ".sha256")).read_text().split()[0]
     if hashlib.sha256((work / archive).read_bytes()).hexdigest() != expected:
+        if checked:
+            checked.finish()
         sys.exit("%s does not match its SHA256. Nothing was installed." % archive)
-    print("[2/4] Archive checksum verified")
+    if checked:
+        checked.update(100)
+        checked.finish()
+    else:
+        print("[2/4] Archive checksum verified")
     if not os.environ.get('W4VE_BIN'):
-        import runpy
-        bin_dir = runpy.run_path(str(work / 'install.py'))['default_bin_dir']()
+        bin_dir = installer['default_bin_dir']()
     result = subprocess.run([sys.executable, str(work / "install.py"), "--archive",
                              str(work / archive), "--prefix", str(prefix),
                              "--bin-dir", str(bin_dir), *sys.argv[1:]])

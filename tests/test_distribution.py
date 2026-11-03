@@ -29,6 +29,16 @@ class DistributionTests(unittest.TestCase):
         self.assertIn('Next step:', result.stdout)
         self.assertIn('w4ve init', result.stdout)
 
+    def test_generated_installer_has_the_canonical_ui_without_the_archive(self):
+        installer = self.archive.parent / 'install.py'
+        result = subprocess.run([sys.executable, '-I', '-c',
+            'import runpy; n=runpy.run_path(' + repr(str(installer)) + '); '
+            'ui=n["terminal_ui"](); assert ui; ui.Output().card("Ready", "w4ve init")'],
+            cwd=self.work, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('w4ve init', result.stdout)
+        self.assertNotIn('\033', result.stdout)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

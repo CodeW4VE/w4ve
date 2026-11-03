@@ -63,6 +63,12 @@ def build(source, output, *, bridge=None, fabric_api=None):
     # `sha256sum -c` on Linux then looks for a file whose name ends in \r.
     target.with_name(target.name + ".sha256").write_bytes(
         ("%s  %s\n" % (digest, target.name)).encode("utf-8"))
+    # The downloaded installer can render bootstrap progress before the
+    # archive arrives. Its UI is generated from the same canonical module.
+    installer = payload['install.py'].decode('utf-8')
+    installer = installer.replace('EMBEDDED_UI = None',
+                                  'EMBEDDED_UI = ' + repr(payload['terminalui.py'].decode('utf-8')), 1)
+    (output / 'install.py').write_text(installer, encoding='utf-8', newline='\n')
     return target
 
 

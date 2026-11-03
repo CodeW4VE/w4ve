@@ -19,6 +19,8 @@ REQUIRED = {"terminalui.py", "w4ve.py", "runtime.py", "package.py", "worker.py",
             "pairing.py", "gameevents.py", "serviceprep.py", "sourceprep.py", "httpprobe.py", "sdk/conformance.py", "sdk/python/w4ve_plugin/__init__.py",
             "mcdr/__init__.py"}
 VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?")
+# Filled from terminalui.py by build_distribution, never edited by hand.
+EMBEDDED_UI = None
 
 
 def terminal_ui(archive=None):
@@ -31,11 +33,15 @@ def terminal_ui(archive=None):
         import terminalui
         return terminalui
     except ModuleNotFoundError:
-        if archive is None:
+        if EMBEDDED_UI is not None:
+            code = EMBEDDED_UI
+        elif archive is not None:
+            _, files, _ = read_archive(archive)
+            code = files['terminalui.py']
+        else:
             return None
-        _, files, _ = read_archive(archive)
         module = types.ModuleType('w4ve_installer_ui')
-        exec(compile(files['terminalui.py'], 'terminalui.py', 'exec'), module.__dict__)
+        exec(compile(code, 'terminalui.py', 'exec'), module.__dict__)
         return module
 
 
