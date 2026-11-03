@@ -14,6 +14,16 @@ import w4ve
 
 
 class AutomaticSetupTests(unittest.TestCase):
+    def test_required_link_cannot_finish_without_native_chat_and_discord(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\n[settings.wavechat-server]\nrequire_link=true\nnative_chat=false\n')
+            server = w4ve.Server(root)
+            server.state['pieces']['wavechat-server'] = {'settings': [
+                {'name': 'native_chat', 'type': 'bool', 'default': True},
+                {'name': 'discord_token', 'type': 'secret', 'required': False}]}
+            self.assertEqual([d.name for d in w4ve.missing_settings(server, 'wavechat-server')], ['native_chat', 'discord_token'])
+
     def test_required_link_setting_reaches_the_companion_and_preserves_other_options(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
