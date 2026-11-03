@@ -77,7 +77,8 @@ class AutomaticSetupTests(unittest.TestCase):
             self.assertEqual(len(list((root / 'mods').glob('*.jar'))), 1)
             self.assertEqual((root / 'mods' / client.name).read_bytes(), client.read_bytes())
             self.assertTrue((root / 'w4ve/generated/wavechat-nginx.conf').is_file())
-            self.assertIn('Next: w4ve run', out.getvalue())
+            self.assertIn('Next step:', out.getvalue())
+            self.assertIn('w4ve run', out.getvalue())
             self.assertEqual(w4ve.Server(root).state['pieces']['wavechat-server']['capture_owner'], 'bridge')
 
     def test_pending_restart_names_the_command_without_a_guardian(self):

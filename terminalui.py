@@ -136,7 +136,7 @@ class Output:
         self.write(Style.paint(title, Palette.question, self.stream))
         if help_text:
             self.write(Style.paint(help_text, Palette.dim, self.stream))
-        shown = 'required' if default is None or default == '' else str(default)
+        shown = 'empty' if default is None or default == '' else str(default)
         return Style.paint(f'[{shown}] {self.symbol("step")} ', Palette.question, self.stream)
 
     def banner(self, version):

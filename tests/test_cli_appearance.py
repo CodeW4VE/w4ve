@@ -58,6 +58,38 @@ class CliAppearanceTests(unittest.TestCase):
         self.assertNotIn('\033', stream.getvalue())
         self.assertIn('w4ve configure demo', stream.getvalue())
 
+    def test_yes_no_reprompts_with_reason_and_default(self):
+        prompts = []
+        answers = iter(['perhaps', '2'])
+        def answer(prompt):
+            prompts.append(prompt)
+            return next(answers)
+        with mock.patch.object(sys.stdin, 'isatty', return_value=True), \
+                mock.patch('builtins.input', side_effect=answer), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertFalse(w4ve.ask('Share chat?', default=True))
+        self.assertTrue(all('[yes]' in prompt for prompt in prompts))
+        self.assertIn('not understood', errors.getvalue())
+
+    def test_multi_selection_rejects_zero_and_partial_answers(self):
+        with mock.patch.object(w4ve, '_prompt', side_effect=['0,1', '1,99', '1,2']), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+            chosen = w4ve._pick_many([('a', 'A'), ('b', 'B')], 'Channels', [])
+        self.assertEqual(chosen, ['a', 'b'])
+        self.assertEqual(errors.getvalue().count('no selection was changed'), 2)
+
+    def test_question_uses_short_help_but_show_preserves_details(self):
+        declaration = w4ve.settings_module().Declaration({'name': 'days', 'type': 'int', 'default': 7,
+                'title': 'Keep images', 'prompt_help': 'Delete images after this many days.',
+                'help': 'Detailed explanation of image retention and backups.'})
+        with mock.patch.object(w4ve, '_prompt', return_value='7'), contextlib.redirect_stdout(io.StringIO()) as stream:
+            self.assertEqual(w4ve._ask_one(declaration, None, {}, None, 'demo', None), 7)
+        self.assertIn(declaration.data['prompt_help'], stream.getvalue())
+        self.assertNotIn('Detailed explanation', stream.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as stream:
+            w4ve._show_settings(None, 'demo', [declaration], {})
+        self.assertIn(declaration.help, stream.getvalue())
+
 
 if __name__ == '__main__':
     unittest.main()

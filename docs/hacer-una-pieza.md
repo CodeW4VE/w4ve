@@ -113,6 +113,9 @@ Esta es la parte que decide si alguien que no eres tú puede instalar tu pieza.
 1. **`help` es obligatorio**, porque el `help` es lo que acaba escrito como
    comentario encima de la línea en el `w4ve.toml` del operador. Sin él, la
    persona abre su archivo y ve un valor sin saber qué hace.
+   Se puede añadir `prompt_help` (una frase de hasta 56 caracteres) para la
+   pregunta interactiva. `help` conserva el detalle completo en el archivo y
+   en `w4ve configure <pieza> --show`.
 2. **Un `secret` nunca lleva `default`** y nunca se escribe en el `w4ve.toml`:
    va a `w4ve/secrets.json`, modo 600.
 3. **`discover` en vez de pedir un id.** `discord.guild`, `discord.channel` y
