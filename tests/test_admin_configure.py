@@ -13,6 +13,10 @@ import w4ve
 import piecesettings
 
 
+BAD = 'MTA' + 'b' * 21 + '.GhIjKl.' + 'b' * 30
+GOOD = 'MTA' + 'g' * 21 + '.GhIjKl.' + 'g' * 30
+
+
 class ConfigureExperienceTests(unittest.TestCase):
     def test_missing_music_dependencies_offer_to_leave_it_off(self):
         declaration = piecesettings.Declaration({'name': 'music', 'type': 'bool', 'default': False, 'help': 'Music'})
@@ -63,12 +67,35 @@ class ConfigureExperienceTests(unittest.TestCase):
     def test_invalid_token_reprompts_before_discovery_questions(self):
         provider = w4ve.discover_module()
         declaration = piecesettings.Declaration({'name': 'discord_token', 'type': 'secret', 'required': False, 'help': 'Bot token'})
-        with mock.patch.object(w4ve, '_prompt', side_effect=['bad-token', 'good-token']), \
+        with mock.patch.object(w4ve, '_prompt', side_effect=[BAD, GOOD]), \
                 mock.patch.object(provider, 'discord_me', side_effect=[provider.DiscoveryError('invalid bot token'), {'id': '1'}]) as validate, \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(w4ve._ask_one(declaration, None, {}, None, 'demo', None), 'good-token')
+            self.assertEqual(w4ve._ask_one(declaration, None, {}, None, 'demo', None), GOOD)
         self.assertEqual(validate.call_count, 2)
-        self.assertNotIn('bad-token', out.getvalue() + err.getvalue())
+        self.assertNotIn(BAD, out.getvalue() + err.getvalue())
+
+    def test_a_badly_shaped_token_is_refused_without_asking_discord(self):
+        provider = w4ve.discover_module()
+        declaration = piecesettings.Declaration({'name': 'discord_token', 'type': 'secret', 'required': False, 'help': 'Bot token'})
+        with mock.patch.object(w4ve, '_prompt', side_effect=['abc', GOOD]), \
+                mock.patch.object(provider, 'discord_me', return_value={'id': '1'}) as validate, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(w4ve._ask_one(declaration, None, {}, None, 'demo', None), GOOD)
+        self.assertEqual(validate.call_count, 1)
+        self.assertIn('does not look like a Discord token', err.getvalue())
+
+    def test_cat_of_a_file_offers_to_read_that_file(self):
+        provider = w4ve.discover_module()
+        declaration = piecesettings.Declaration({'name': 'discord_token', 'type': 'secret', 'required': False, 'help': 'Bot token'})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'token.txt'
+            path.write_text(GOOD + '\n')
+            with mock.patch.object(w4ve, '_prompt', side_effect=['cat ' + str(path)]), \
+                    mock.patch.object(w4ve, 'ask', return_value=True), \
+                    mock.patch.object(provider, 'discord_me', return_value={'id': '1'}), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(w4ve._ask_one(declaration, None, {}, None, 'demo', None), GOOD)
+        self.assertIn('looks like a command or a path', out.getvalue())
 
     def test_prompt_shows_and_accepts_declared_defaults(self):
         for kind, value in [('path', 'auto'), ('int', 7), ('path', 'python3')]:

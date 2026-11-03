@@ -51,6 +51,11 @@ class Style:
         return f'\033[{code}m{text}\033[0m' if output.color else plain(text)
 
     @classmethod
+    def sym(cls, kind):
+        """Just the coloured symbol, for lines that used to start with "ok" or "FAIL"."""
+        return cls.paint(Output().symbol(kind), getattr(Palette, kind))
+
+    @classmethod
     def ok(cls, text):
         return cls.paint(Output().symbol('ok') + ' ' + str(text), Palette.ok)
 
@@ -135,6 +140,13 @@ class Output:
         type(self).last_next = command
         self.write(Style.paint(self.symbol('next') + ' ' + command, Palette.title, self.stream))
 
+    def then(self, command):
+        """The last lines of a command that only shows something: what to do next."""
+        type(self).cards += 1
+        self.write()
+        self.write(Style.paint('Next step:', Palette.dim, self.stream))
+        self.next(command)
+
     def card(self, done, command, kind='ok'):
         type(self).cards += 1
         self.write()
@@ -143,7 +155,8 @@ class Output:
         self.next(command)
 
     def prompt(self, title, default=None, help_text=None):
-        self.write(Style.paint(title, Palette.question, self.stream))
+        if title:
+            self.write(Style.paint(title, Palette.question, self.stream))
         if help_text:
             self.write(Style.paint(help_text, Palette.dim, self.stream))
         shown = 'empty' if default is None or default == '' else str(default)
@@ -161,6 +174,7 @@ class Output:
 
     def table(self, rows):
         width = min(max((len(plain(row['name'])) for row in rows), default=0), self.width // 2 - 2)
+        shown = set()
         for row in rows:
             name = row['name']
             if len(plain(name)) > width:
@@ -170,8 +184,11 @@ class Output:
             mark = Style.paint(self.symbol(kind), getattr(Palette, kind), self.stream)
             detail = Style.paint(row['detail'], Palette.dim, self.stream)
             self.write('  ' + mark + ' ' + name.ljust(width) + '  ' + detail)
-            if row.get('repair'):
-                self.next(row['repair'])
+            if row.get('repair') and row['repair'] not in shown:
+                shown.add(row['repair'])
+                # Under its own detail, so it reads as "this row's fix".
+                self.write(' ' * (width + 6) + Style.paint(
+                    self.symbol('next') + ' ' + row['repair'], Palette.title, self.stream))
 
 
 class Progress:

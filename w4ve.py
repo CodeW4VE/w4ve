@@ -122,7 +122,9 @@ def problem(text):
     if progress:
         progress.finish()
     output = Output(sys.stderr)
-    output.write(output.mark('bad', 'error: ' + str(text)))
+    # The red ✗ already says "error"; plain ASCII terminals keep the word.
+    prefix = '' if output.symbol('bad') == '✗' else 'error: '
+    output.write(output.mark('bad', prefix + str(text)))
     commands = re.findall(r'`(w4ve [^`]+)`', str(text))
     if commands:
         output.next(commands[0])
@@ -1235,7 +1237,7 @@ def install_one(server, index, pid, want=None, explicit_file=None,
 
     how = "reload it in place" if applies_hot(piece) else "waits for restart"
     version_from = f"{current['version']} -> " if current else ""
-    return True, f"{Out.ok('ok')}  {pid}  {version_from}{release['version']}  " \
+    return True, f"{Out.sym('ok')} {pid}  {version_from}{release['version']}  " \
                  f"{Out.dim('(' + how + ')')}"
 
 
@@ -1303,7 +1305,7 @@ def check_interrupted(server):
     result = pkg.roll_back_interrupted(server)
     if not result:
         return
-    say(f"{Out.ok('ok')}  rolled it back: "
+    say(f"{Out.sym('ok')} rolled it back: "
         f"{len(result['undone'])} file{'s' if len(result['undone']) != 1 else ''} "
         f"removed, {len(result['restored'])} put back")
     for path in result["kept"]:
@@ -1671,7 +1673,7 @@ def cmd_init(args, index):
         if not properties.exists():
             properties.write_text('# Created by w4ve init; Minecraft fills remaining defaults on first start.\n'
                                   'server-port=25565\nonline-mode=true\n', encoding='utf-8')
-        say(f"{Out.ok('ok')}  Fabric loader {version} for Minecraft {mc}, in {LAUNCHER}")
+        say(f"{Out.sym('ok')} Fabric loader {version} for Minecraft {mc}, in {LAUNCHER}")
 
     body = TEMPLATE.format(
         name=args.name or root.name,
@@ -1689,7 +1691,7 @@ def cmd_init(args, index):
         progress = Progress('Saving server configuration', 3, 3)
         progress.update(100)
         progress.finish()
-    say(f"{Out.ok('ok')}  wrote {path}")
+    say(f"{Out.sym('ok')} wrote {path}")
     if found:
         say(Out.dim(f"    game_dir = \"{game_dir}\", because {found}"))
     if start and mcdr and not create:
@@ -1775,7 +1777,7 @@ def cmd_adopt(args, index):
     if not args.dry_run:
         server.save_state()
         say()
-        say(f"{Out.ok('ok')}  adopted {updated} pieces into {server.config_path.name}")
+        say(f"{Out.sym('ok')} adopted {updated} pieces into {server.config_path.name}")
     else:
         say(Out.dim("\ndry run, nothing was written"))
     return 0
@@ -2049,7 +2051,7 @@ def cmd_remove(args, index):
             server.state["pieces"].pop(pid, None)
             server.save_state()
             server.remove_pin(pid)
-        say(f"{Out.ok('ok')}  removed {pid}")
+        say(f"{Out.sym('ok')} removed {pid}")
         removed += 1
     if removed and not args.dry_run:
         # A jar needs a restart; a plugin does not. Saying "mod" for both is
@@ -2081,7 +2083,7 @@ def cmd_sync(args, index):
         note(f"{pid} is installed but not in w4ve.toml "
              f"(remove it with `w4ve remove {pid}`)")
     if not changed and not extra:
-        say(f"{Out.ok('ok')}  the server already matches w4ve.toml")
+        say(f"{Out.sym('ok')} the server already matches w4ve.toml")
     return report_pending(server, changed, args)
 
 
@@ -2116,7 +2118,7 @@ def report_pending(server, changed, args):
         result = subprocess.run(restart, shell=True)
         if result.returncode == 0:
             server.clear_pending()
-            say(f"{Out.ok('ok')}  restarted")
+            say(f"{Out.sym('ok')} restarted")
         else:
             problem(f"restart command exited {result.returncode}")
     else:
@@ -2133,12 +2135,12 @@ def restart_with_guardian(server, client, args):
     if not stopped.get("ok"):
         problem(stopped.get("error") or stopped.get("message"))
         return 1
-    say(f"{Out.ok('ok')}  {stopped['message']}")
+    say(f"{Out.sym('ok')} {stopped['message']}")
     started = client.call({"cmd": "start"}, timeout=60)
     if not started.get("ok"):
         problem(started.get("error") or started.get("message"))
         return 1
-    say(f"{Out.ok('ok')}  {started['message']}")
+    say(f"{Out.sym('ok')} {started['message']}")
     server.clear_pending()
     say(Out.dim("    `w4ve status` says when it is ready again"))
     return 0
@@ -2198,7 +2200,7 @@ def cmd_status(args, index):
     entries = server.state["pieces"]
     if not entries:
         say("nothing installed yet. `w4ve install <piece>` adds one, `w4ve search <text>` finds it.")
-        Output().card('Server status checked', repair)
+        Output().then(repair)
         return 0
     pieces = []
     for pid in sorted(entries):
@@ -2225,7 +2227,7 @@ def cmd_status(args, index):
         say()
         for pid in unconfigured:
             say(Out.warn(f"`w4ve configure {pid}` before it can run"))
-    Output().card('Server status checked', repair)
+    Output().then(repair)
     return 0
 
 
@@ -2521,9 +2523,9 @@ def cmd_doctor(args, index):
     for line in problems:
         say(f"{Out.bad('problem')}  {line}")
     for line in warnings:
-        say(f"{Out.warn('warning')}  {line}")
+        say(f"{Out.sym('warn')} {line}")
     if not problems and not warnings:
-        say(f"{Out.ok('ok')}  nothing wrong with {server.root.name}")
+        say(f"{Out.sym('ok')} nothing wrong with {server.root.name}")
     else:
         say()
         say(f"{len(problems)} problem{'s' if len(problems) != 1 else ''}, "
@@ -2603,7 +2605,7 @@ def cmd_api(args, index):
         except ValueError as exc:
             problem(str(exc))
             return 1
-        say(f"{Out.ok('ok')}  {args.name}  ({args.scope})")
+        say(f"{Out.sym('ok')} {args.name}  ({args.scope})")
         say()
         say(token)
         say()
@@ -2631,7 +2633,7 @@ def cmd_api(args, index):
             problem("which one? w4ve api revoke dashboard")
             return 2
         gone = tokens.revoke(args.name)
-        say(f"{Out.ok('ok')}  {gone} revoked" if gone
+        say(f"{Out.sym('ok')} {gone} revoked" if gone
             else f"{Out.warn('none')}  nothing called {args.name!r}")
         return 0 if gone else 1
 
@@ -2835,7 +2837,7 @@ def dev_env(args):
     if absent:
         problem("built it, and it still does not have: " + ", ".join(absent))
         return 1
-    say(f"{Out.ok('ok')}  {home}")
+    say(f"{Out.sym('ok')} {home}")
     say(Out.dim(f"    w4ve dev run {folder}   uses it from now on"))
     return 0
 
@@ -2874,7 +2876,7 @@ def dev_lock(args):
         "#     pip hash <wheel>   and add --hash= to each line, then\n"
         "#     w4ve dev env . --force   installs with --require-hashes.\n"
         + "\n".join(frozen) + "\n", encoding="utf-8")
-    say(f"{Out.ok('ok')}  {lock}  ({len(frozen)} package"
+    say(f"{Out.sym('ok')} {lock}  ({len(frozen)} package"
         f"{'s' if len(frozen) != 1 else ''})")
     return 0
 
@@ -2922,7 +2924,7 @@ def dev_new(args):
     sdk = Path(__file__).resolve().parent / "sdk" / "python"
     (folder / "main.py").write_text(
         PLUGIN_MAIN.format(pid=pid, name=pretty, sdk=sdk), encoding="utf-8")
-    say(f"{Out.ok('ok')}  {folder}")
+    say(f"{Out.sym('ok')} {folder}")
     say(Out.dim(f"    w4ve dev check {folder}     does it speak the protocol"))
     say(Out.dim(f"    w4ve dev run {folder}       talk to it by hand"))
     return 0
@@ -2962,7 +2964,7 @@ def dev_run(args):
     one = module.Worker(manifest, root, host=host)
     host.workers[one.id] = one
     ok, message = one.start()
-    say(("%s  %s" % (Out.ok("ok"), message)) if ok
+    say(("%s  %s" % (Out.sym('ok'), message)) if ok
         else ("%s  %s" % (Out.bad("error"), message)))
     if not ok:
         return 1
@@ -3093,8 +3095,32 @@ def secret_input(value):
     return value
 
 
+DISCORD_TOKEN = re.compile(r'[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}')
+FILE_COMMAND = re.compile(r'(?:sudo\s+)?(?:cat|less|more|head|tail|type|nano|vim?)\s+(\S+)')
+
+
+def looks_like_file(text):
+    """The path inside an answer that is a command or a path, not a secret.
+
+    On 2-nov somebody pasted `cat /opt/.../token.txt` as the bot token: the
+    terminal habit of reading a file. Catching it here turns that into "read
+    it from that file?" instead of a confusing answer from Discord.
+    """
+    text = text.strip().strip('"\'')
+    match = FILE_COMMAND.fullmatch(text)
+    if match:
+        return Path(match.group(1).strip('"\'')).expanduser()
+    if text.startswith(('/', '~', './', '../')) or re.match(r'[A-Za-z]:[\\/]', text):
+        return Path(text).expanduser()
+    return None
+
+
 def configured_answer(declaration, raw):
     value = declaration.coerce(secret_input(raw) if declaration.secret else raw)
+    if declaration.name == 'discord_token' and value and not DISCORD_TOKEN.fullmatch(value):
+        raise settings_module().SettingError(
+            'that does not look like a Discord token: it is three parts joined by dots, '
+            'copied from the Bot page of the developer portal (Reset Token)')
     if declaration.name == 'discord_token' and value:
         provider = discover_module()
         if provider is not None:
@@ -3124,13 +3150,14 @@ def feature_requirements(feature, values):
     return missing
 
 
-def _ask_one(declaration, current, context, server, pid, args):
+def _ask_one(declaration, current, context, server, pid, args, position=''):
     """Ask for one setting, going and looking first when it can."""
     module = settings_module()
     if current is None and not declaration.secret:
         current = declaration.default
     say()
-    say(Out.paint(declaration.title, Palette.question))
+    kind = 'required' if declaration.required else 'optional, Enter skips it'
+    say(Out.paint(f'{position}{declaration.title}', Palette.question) + Out.dim(f'  ({kind})'))
     say(Out.dim(declaration.data.get('prompt_help') or declaration.help))
 
     if declaration.discover:
@@ -3141,7 +3168,7 @@ def _ask_one(declaration, current, context, server, pid, args):
             return _pick(found, "pick one", current)
 
     if declaration.type == "bool":
-        wanted = ask("  yes or no?", default=bool(current if current is not None else declaration.default))
+        wanted = ask("", default=bool(current if current is not None else declaration.default))
         missing = feature_requirements(declaration.name, context) if wanted and pid == 'wavechat-server' else []
         if missing:
             note('Missing for ' + declaration.name + ': ' + ', '.join(missing))
@@ -3152,9 +3179,15 @@ def _ask_one(declaration, current, context, server, pid, args):
         return _pick([(o, o) for o in declaration.options], "pick one", current)
     while True:
         shown = 'keep current' if declaration.secret and current else current
-        answer = _prompt("  value", shown)
+        answer = _prompt("", shown)
         if declaration.secret and current and answer == 'keep current':
             return current
+        guessed = looks_like_file(answer) if declaration.secret and answer else None
+        if guessed is not None:
+            note('That looks like a command or a path, not the value itself.')
+            if not ask(f'Read it from the file {guessed}?', default=True):
+                continue
+            answer = '@' + str(guessed)
         if answer is None or (declaration.secret and answer == ""):
             if declaration.required and current is None and sys.stdin.isatty():
                 problem('this value is required; enter it to continue')
@@ -3262,7 +3295,21 @@ def cmd_configure(args, index):
     asked = 0
     returning = any(d.required and d.name in values for d in declarations)
     ordered = sorted(declarations, key=lambda d: 0 if d.required and not d.when else 1)
-    for declaration in ordered:
+
+    def will_ask(d):
+        """The same skips as the loop below, to say "question 3 of 7"."""
+        if d.when and not values.get(d.when):
+            return False
+        known = d.name in values and not (
+            pid == 'wavechat-server' and values.get('require_link') is True
+            and d.name in ('native_chat', 'discord_token') and not values.get(d.name))
+        if known and not args.all:
+            return False
+        if returning and not args.all and not d.required and not d.when:
+            return False
+        return d.required or args.all or sys.stdin.isatty()
+
+    for number, declaration in enumerate(ordered):
         if declaration.when and not values.get(declaration.when):
             continue
         known = declaration.name in values
@@ -3286,8 +3333,10 @@ def cmd_configure(args, index):
             continue
         if not declaration.required and not args.all and not sys.stdin.isatty():
             continue
+        # Recounted each time: an answer can open questions that depend on it.
+        total = asked + 1 + sum(1 for later in ordered[number + 1:] if will_ask(later))
         answer = _ask_one(declaration, values.get(declaration.name), values,
-                          server, pid, args)
+                          server, pid, args, position=f'[{asked + 1}/{total}] ')
         if answer is None:
             continue
         values[declaration.name] = answer
@@ -3866,7 +3915,7 @@ def install_packages(server, paths, args, report=True):
             return 1
         changed += 1
         server.set_pin(manifest.id, manifest.version)
-        say(f"{Out.ok('ok')}  {manifest.id} {manifest.version}")
+        say(f"{Out.sym('ok')} {manifest.id} {manifest.version}")
         if record.get("services"):
             say(Out.dim(f"    services in w4ve.toml: "
                         f"{', '.join(record['services'])}"))
@@ -3934,7 +3983,7 @@ def remove_package(server, pid, args, quiet=False, keep_settings=False):
         return 0
     server.remove_pin(pid)
     if not quiet:
-        say(f"{Out.ok('ok')}  removed {pid}"
+        say(f"{Out.sym('ok')} removed {pid}"
             + (f" ({len(result['removed'])} files)" if result["removed"] else ""))
         for relative in result["changed"]:
             note(f"left {relative} alone: it changed since we wrote it")
@@ -3953,7 +4002,7 @@ def cmd_repair(args, index):
     server = need_server(args)
     found = pkg.interrupted(server)
     if not found:
-        say(f"{Out.ok('ok')}  nothing to repair")
+        say(f"{Out.sym('ok')} nothing to repair")
         return 0
     say(f"an install of {Out.bold(found['piece'])} {found['version']} "
         f"never finished")
@@ -3965,7 +4014,7 @@ def cmd_repair(args, index):
     if not (args.yes or ask("roll it back?", default=True)):
         return 0
     result = pkg.roll_back_interrupted(server)
-    say(f"{Out.ok('ok')}  {len(result['undone'])} removed, "
+    say(f"{Out.sym('ok')} {len(result['undone'])} removed, "
         f"{len(result['restored'])} put back")
     for path in result["kept"]:
         note(f"could not undo {path}, look at it by hand")
@@ -3985,7 +4034,7 @@ def cmd_pack(args, index):
             problem(line)
         return 1
     size = target.stat().st_size
-    say(f"{Out.ok('ok')}  {target}  ({size // 1024} KB)")
+    say(f"{Out.sym('ok')} {target}  ({size // 1024} KB)")
     for component in manifest.components:
         kind = component.get("kind", "?")
         if kind == "watch":
@@ -4232,7 +4281,7 @@ def cmd_preflight(args, index):
     for line in blockers:
         say(f"{Out.bad('blocker')}  {line}")
     for line in warnings:
-        say(f"{Out.warn('warning')}  {line}")
+        say(f"{Out.sym('warn')} {line}")
     for line in notes:
         say(f"{Out.dim('note')}     {line}")
     say()
@@ -4449,7 +4498,7 @@ def migrate_cutover(root, args):
             snapshot=str(snapshot.relative_to(root)),
             start=(mcdr or {}).get("start_command") or "")
     say()
-    say(f"{Out.ok('ok')}  ready for W4VE")
+    say(f"{Out.sym('ok')} ready for W4VE")
     say(f"Next: {Out.bold('w4ve run')}  (in a panel: make it the startup command), "
         f"then {Out.bold('w4ve migrate mcdr verify')}")
     return 0
@@ -4467,7 +4516,7 @@ def migrate_verify(root, args):
 
     def check(ok, what, detail=""):
         checks.append(ok)
-        mark = Out.ok("ok  ") if ok else Out.bad("FAIL")
+        mark = Out.sym('ok') if ok else Out.sym('bad')
         say(f"  {mark}  {what}" + (Out.dim(f"  {detail}") if detail else ""))
 
     client = rt.Client(root)
@@ -4545,7 +4594,7 @@ def migrate_rollback(root, args):
             problem(reply.get("error") or reply.get("message") or "the stop failed")
             return 1
         client.call({"cmd": "shutdown"}, timeout=30)
-        say(f"{Out.ok('ok')}  stopped")
+        say(f"{Out.sym('ok')} stopped")
     _record(root, "rolled_back", "back to MCDR")
     say()
     command = state.get("mcdr_command") or "python3 -m mcdreforged"
@@ -4950,7 +4999,7 @@ def _style_server(authority, community, servers, args):
     except ValueError as exc:
         problem(str(exc))
         return 2
-    say(f"{Out.ok('ok')}  {args.name}: {args.action} {args.value}")
+    say(f"{Out.sym('ok')} {args.name}: {args.action} {args.value}")
     say(Out.dim("  the other servers pick it up within five minutes, or when they restart"))
     Output().card(f'{args.name} {args.action} saved', 'w4ve community list')
     return 0
@@ -5218,7 +5267,7 @@ def cmd_backup(args, index):
         if ok:
             record["verified"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             write_backup_record(root, record)
-        say(f"{Out.ok('ok') if ok else Out.bad('bad')}  {record['id']}"
+        say(f"{Out.sym('ok') if ok else Out.sym('bad')} {record['id']}"
             + ("  verified" if ok else "  " + "; ".join(problems)))
         for line in record["skipped"]:
             say(Out.warn(f"  skipped {line}"))
@@ -5249,7 +5298,7 @@ def cmd_backup(args, index):
                 if not args.dry_run:
                     write_backup_record(root, record)
             failed += not ok
-            say(f"  {Out.ok('ok  ') if ok else Out.bad('FAIL')}  {record['id']}"
+            say(f"  {Out.sym('ok') if ok else Out.sym('bad')} {record['id']}"
                 + ("" if ok else "  " + "; ".join(problems[:3])))
         return 1 if failed else 0
 
@@ -5289,7 +5338,7 @@ def restore_config(server, records, args):
         say(f"  {verb:<8} {relative}")
     say(Out.dim(f"  {same} already the same; files not in the snapshot are left alone"))
     if not changes:
-        say(f"{Out.ok('ok')}  nothing to restore, it is already like that")
+        say(f"{Out.sym('ok')} nothing to restore, it is already like that")
         return 0
     say(Out.dim("  what is there now is kept as a snapshot first, so this can be undone"))
     if args.dry_run:
@@ -5332,7 +5381,7 @@ def restore_config(server, records, args):
     if bad:
         problem(f"{len(bad)} files do not match after restoring: {', '.join(bad[:3])}")
         return 1
-    say(f"{Out.ok('ok')}  restored {len(wanted)} files from {record['id']}")
+    say(f"{Out.sym('ok')} restored {len(wanted)} files from {record['id']}")
     say(Out.dim(f"    undo: w4ve backup restore {before['id']}"))
     return 0
 
@@ -5900,7 +5949,7 @@ def cmd_start(args, index):
         if not client.connected():
             note("`w4ve run` starts the guardian")
         return 1
-    say(f"{Out.ok('ok')}  {reply['message']}")
+    say(f"{Out.sym('ok')} {reply['message']}")
     return 0
 
 
@@ -5916,7 +5965,7 @@ def cmd_stop(args, index):
         if not reply.get("ok"):
             problem(reply.get("error") or reply.get("message"))
             return 1
-        say(f"{Out.ok('ok')}  {reply['message']}")
+        say(f"{Out.sym('ok')} {reply['message']}")
         return 0
 
     # No guardian, but there may well be a server: it survives us on purpose.
@@ -5934,7 +5983,7 @@ def cmd_stop(args, index):
         return 1
     note(f"no guardian: signalling {args.process} (pid {pid}) directly")
     os.kill(pid, signal.SIGTERM)
-    say(f"{Out.ok('ok')}  sent SIGTERM to {pid}")
+    say(f"{Out.sym('ok')} sent SIGTERM to {pid}")
     return 0
 
 
@@ -6115,7 +6164,7 @@ def cmd_self_update(args, index):
         problem(f"the newest release has a tag w4ve does not understand: {newest!r}")
         return 1
     if vtuple(newest) <= vtuple(VERSION):
-        say(f"{Out.ok('ok')}  w4ve {VERSION} is the newest")
+        say(f"{Out.sym('ok')} w4ve {VERSION} is the newest")
         return 0
     say(f"w4ve {newest} is out, this is {VERSION}")
     say(Out.dim(f"    {release.get('html_url', '')}"))
@@ -6166,7 +6215,7 @@ def cmd_self_update(args, index):
             return 1
         # Kept beside the releases so going back does not need the internet.
         shutil.copyfile(work / "install.py", prefix / "install.py")
-    say(f"{Out.ok('ok')}  w4ve {newest}")
+    say(f"{Out.sym('ok')} w4ve {newest}")
     where = "" if prefix == Path.home() / ".local/share/w4ve" else f" --prefix {prefix}"
     if bin_dir != Path.home() / ".local/bin":
         where += f" --bin-dir {bin_dir}"
@@ -6491,10 +6540,17 @@ def _main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "run", None):
-        # Plain `w4ve` is somebody asking where to start, not a mistake.
+        # Plain `w4ve` is somebody asking where to start, not a mistake:
+        # inside a server that is its status board, anywhere else the way in.
+        if Server.find(args.dir):
+            return main(([f'--dir={args.dir}'] if args.dir else []) + ['status'])
         banner()
-        parser.print_help()
-        Output().card('W4VE is ready', 'w4ve init')
+        say('No server here yet.')
+        say(f"  {Out.paint('w4ve init --create', Palette.title)}  {Out.dim('a new Fabric server, step by step')}")
+        say(f"  {Out.paint('w4ve init', Palette.title)}           {Out.dim('use a server you already have; shows the plan first')}")
+        say(f"  {Out.paint('w4ve help', Palette.title)}           {Out.dim('every command')}")
+        say(Out.dim('Once it exists, `w4ve run` starts it and `w4ve` shows how it is doing.'))
+        Output().then('w4ve init --create')
         return 0
     previous_machine = Out.machine
     Out.machine = machine_output(args)
@@ -6516,14 +6572,16 @@ def _main(argv=None):
             say("\ninterrupted")
             result = 130
         except SystemExit as exc:
-            if exc.code and not Out.machine and Output.cards == cards:
-                repair = Output.last_next if Output.nexts != nexts else f'w4ve {args.cli_command} --help'
-                Output(sys.stderr).card('Command stopped before completion', repair, kind='bad')
+            # An error that already said its fix ("-> w4ve init") is complete.
+            if exc.code and not Out.machine and Output.cards == cards and Output.nexts == nexts:
+                Output(sys.stderr).card('Command stopped before completion',
+                                        f'w4ve {args.cli_command} --help', kind='bad')
             raise
         if not Out.machine and Output.cards == cards:
             if result:
-                repair = Output.last_next if Output.nexts != nexts else f'w4ve {args.cli_command} --help'
-                Output(sys.stderr).card('Command needs attention', repair, kind='bad')
+                if Output.nexts == nexts:
+                    Output(sys.stderr).card('Command needs attention',
+                                            f'w4ve {args.cli_command} --help', kind='bad')
             else:
                 command_card(args)
         return result
