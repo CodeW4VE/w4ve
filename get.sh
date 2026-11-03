@@ -49,7 +49,7 @@ for name in (archive, archive + ".sha256", "install.py"):
     if name not in assets:
         sys.exit("The W4VE %s release has no %s, so it cannot be installed this way." % (version, name))
 
-print("W4VE %s" % version)
+print("[1/4] Downloading W4VE %s" % version)
 with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
     work = Path(work)
     for name in (archive, archive + ".sha256", "install.py"):
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
     expected = (work / (archive + ".sha256")).read_text().split()[0]
     if hashlib.sha256((work / archive).read_bytes()).hexdigest() != expected:
         sys.exit("%s does not match its SHA256. Nothing was installed." % archive)
-    print("  checksum ok")
+    print("[2/4] Archive checksum verified")
     if not os.environ.get('W4VE_BIN'):
         import runpy
         bin_dir = runpy.run_path(str(work / 'install.py'))['default_bin_dir']()

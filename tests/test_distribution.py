@@ -16,6 +16,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DistributionTests(unittest.TestCase):
+    def test_standalone_installer_loads_the_verified_shared_ui(self):
+        installer = self.work / 'install.py'
+        installer.write_bytes((ROOT / 'install.py').read_bytes())
+        result = subprocess.run([sys.executable, '-I', str(installer), '--archive', str(self.archive),
+                                 '--prefix', str(self.prefix), '--bin-dir', str(self.bin),
+                                 '--no-path', '--setup', 'none'], cwd=self.work,
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count('docs.w4ve.xyz'), 1)
+        self.assertNotIn('\033', result.stdout)
+        self.assertIn('Next step:', result.stdout)
+        self.assertIn('w4ve init', result.stdout)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
