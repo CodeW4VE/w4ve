@@ -3079,6 +3079,25 @@ def configured_answer(declaration, raw):
     return value
 
 
+def feature_requirements(feature, values):
+    if feature not in ('music', 'translation'):
+        return []
+    missing = []
+    if feature == 'music' and not shutil.which('ffmpeg'):
+        missing.append('ffmpeg')
+    module = 'yt_dlp' if feature == 'music' else 'argostranslate'
+    python = values.get('python_bin') or 'python3'
+    try:
+        result = subprocess.run([python, '-c', 'import importlib.util,sys; sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)', module],
+                                capture_output=True, timeout=5)
+        available = result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        available = False
+    if not available:
+        missing.append('yt-dlp' if feature == 'music' else 'Argos Translate')
+    return missing
+
+
 def _ask_one(declaration, current, context, server, pid, args):
     """Ask for one setting, going and looking first when it can."""
     module = settings_module()
@@ -3099,8 +3118,13 @@ def _ask_one(declaration, current, context, server, pid, args):
             return _pick(found, "pick one", current)
 
     if declaration.type == "bool":
-        return ask("  yes or no?", default=bool(current if current is not None
-                                                else declaration.default))
+        wanted = ask("  yes or no?", default=bool(current if current is not None else declaration.default))
+        missing = feature_requirements(declaration.name, context) if wanted and pid == 'wavechat-server' else []
+        if missing:
+            note('Missing for ' + declaration.name + ': ' + ', '.join(missing))
+            if ask('  Keep this feature disabled until these dependencies are installed?', default=True):
+                return False
+        return wanted
     if declaration.type == "choice":
         return _pick([(o, o) for o in declaration.options], "pick one", current)
     while True:
@@ -3398,6 +3422,9 @@ def _set_settings(server, pid, declarations, values, args):
             return 1
         try:
             value = configured_answer(declaration, raw)
+            missing = feature_requirements(name, values) if value is True and pid == 'wavechat-server' else []
+            if missing:
+                raise module.SettingError('cannot enable ' + name + '; install ' + ', '.join(missing) + ' first, or --set ' + name + '=false')
         except module.SettingError as exc:
             problem(f"{name}: {exc}")
             return 1
