@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
@@ -125,7 +126,7 @@ class PairingTests(unittest.TestCase):
                          {"name": "discord_channel", "type": "text", "when": "discord_token"}]}
         self.server.save_state()
         out, err = StringIO(), StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
+        with redirect_stdout(out), redirect_stderr(err), mock.patch('discover.discord_me', return_value={'id': 'fixture'}):
             result = w4ve.main(["--dir", str(self.root), "configure", "wavechat-server",
                                 "--set", "public_url=https://chat.example.test", "--set", "discord_token=x"])
         self.assertEqual(result, 1)
