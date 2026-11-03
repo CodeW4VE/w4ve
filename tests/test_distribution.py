@@ -18,6 +18,37 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DistributionTests(unittest.TestCase):
+    def test_rollback_still_accepts_a_legacy_release_without_terminalui(self):
+        release = self.prefix / 'releases/0.0.1'
+        files = {name: b'# legacy fixture\n' for name in install.REQUIRED}
+        files['w4ve.py'] = b'def main():\n    print("legacy runtime")\n    return 0\n'
+        for name, data in files.items():
+            path = release / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        manifest = {'schema': 1, 'version': '0.0.1', 'files': {
+            name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
+        (release / 'distribution.json').write_text(json.dumps(manifest), encoding='utf-8')
+        launcher = install.activate(release, self.bin)
+        result = subprocess.run([sys.executable, str(launcher)], cwd=self.work,
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('legacy runtime', result.stdout)
+
+    def test_new_runtime_without_its_ui_is_rejected_even_with_matching_hashes(self):
+        def remove_ui(entries):
+            result = []
+            for name, data in entries:
+                if name.endswith('/terminalui.py'):
+                    continue
+                if name.endswith('/distribution.json'):
+                    manifest = json.loads(data)
+                    manifest['files'].pop('terminalui.py')
+                    data = json.dumps(manifest).encode()
+                result.append((name, data))
+            return result
+        self.reject(self.rewritten(remove_ui))
+
     def test_bootstrap_download_failure_has_no_traceback_or_escapes(self):
         release = {'tag_name': 'v0.6.0', 'assets': [
             {'name': name, 'browser_download_url': 'https://fixture.test/' + name}
