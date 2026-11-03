@@ -1659,7 +1659,7 @@ def cmd_init(args, index):
             problem(f"cannot reach Fabric's servers to download the launcher: {err}")
             return 1
         (game / "mods").mkdir(parents=True, exist_ok=True)
-        with task('Downloading Fabric launcher for Minecraft ' + mc, 2, 3):
+        with task('Downloading Fabric for Minecraft ' + mc, 2, 3):
             _, error = download(url, game / LAUNCHER)
         if error:
             problem(f"downloading the Fabric launcher failed: {error}")
