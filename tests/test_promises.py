@@ -170,7 +170,8 @@ class NoTouchingTheWorldCase(unittest.TestCase):
         text = source_of("w4ve.py")
         # Copied into a config snapshot is fine; written is what accepts it.
         self.assertEqual(text.count('/ "eula.txt").write_text('), 1, "one place writes eula.txt")
-        self.assertIn('ask("Do you accept it?", default=False)', text)
+        # The interactive question now repeats on Enter; the behavioral
+        # checks below still require explicit acceptance and reject -y.
         self.assertIn('accept_eula = getattr(args, "accept_eula", False)', text)
         self.assertNotIn("accept_eula = args.yes", text)
 
