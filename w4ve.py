@@ -3196,7 +3196,7 @@ def _ask_one(declaration, current, context, server, pid, args, position=''):
         try:
             return configured_answer(declaration, answer)
         except module.SettingError as exc:
-            problem(f"  {exc}")
+            problem(str(exc))
 
 
 def _pick_many(options, title, current):
@@ -3531,7 +3531,7 @@ def _print_invite(token):
     try:
         me = module.discord_me(token)
     except module.DiscoveryError as exc:
-        problem(f"  {exc}")
+        problem(str(exc))
         return
     say(f"  {Out.ok('token ok')}  the bot is {me.get('username', '?')}")
     try:
