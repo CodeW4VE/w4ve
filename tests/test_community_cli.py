@@ -215,6 +215,9 @@ class AnInviteAndAJoin(unittest.TestCase):
     def test_a_bare_hub_address_means_https(self):
         code, out, _ = self.join(self.invite()[0], hub="chat.example.test/")
         self.assertEqual(code, 0, out)
+        for step in ('[1/4]', '[2/4]', '[3/4]', '[4/4]'):
+            self.assertIn(step, out)
+        self.assertIn('Community identity saved', out)
 
     def test_a_spent_code_says_why_and_writes_nothing(self):
         invite = self.invite()[0]

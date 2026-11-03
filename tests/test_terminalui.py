@@ -75,6 +75,15 @@ class OutputTests(unittest.TestCase):
         with contextlib.redirect_stdout(Terminal()):
             self.assertNotIn('\033', Output(io.StringIO()).mark('bad', 'error'))
 
+    def test_normal_output_closes_a_live_progress_line(self):
+        stream = Terminal()
+        output = Output(stream)
+        progress = Progress('Downloading Minecraft', 1, 4, output)
+        progress.update(25)
+        output.write('A useful diagnostic')
+        self.assertIn('25%\nA useful diagnostic\n', stream.getvalue())
+        self.assertNotIn(id(stream), Output.active)
+
     def test_no_long_dash_or_ansi_in_plain_output(self):
         stream = io.StringIO()
         Output(stream).write('Hello — \033[31mworld\033[0m')

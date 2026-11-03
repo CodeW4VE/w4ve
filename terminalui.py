@@ -74,6 +74,7 @@ class Style:
 
 class Output:
     lock = threading.RLock()
+    active = {}
 
     def __init__(self, stream=None, width=None):
         self.stream = stream if stream is not None else sys.stdout
@@ -117,6 +118,9 @@ class Output:
 
     def write(self, text=''):
         with self.lock:
+            progress = self.active.get(id(self.stream))
+            if progress:
+                progress.finish()
             self.stream.write(self.wrap(text) + '\n')
             self.stream.flush()
 
@@ -176,9 +180,13 @@ class Progress:
         redraw = self.output.color and len(plain(text)) <= self.output.width
         with self.output.lock:
             if redraw:
+                other = self.output.active.get(id(self.output.stream))
+                if other and other is not self:
+                    other.finish()
                 self.output.stream.write('\r' + text.ljust(self.columns))
                 self.output.stream.flush()
                 self.columns = len(text)
+                self.output.active[id(self.output.stream)] = self
             elif self.previous is None or percent == 100:
                 self.output.write(text)
         self.previous = text
@@ -189,3 +197,5 @@ class Progress:
                 self.output.stream.write('\n')
                 self.output.stream.flush()
             self.columns = 0
+        if self.output.active.get(id(self.output.stream)) is self:
+            self.output.active.pop(id(self.output.stream), None)

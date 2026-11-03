@@ -5055,7 +5055,9 @@ def cmd_join(args, index):
 
     try:
         import sourceprep
-        sourceprep.ensure_fabric_api(server)
+        with task('Preparing Fabric API', 1, 4) as progress:
+            sourceprep.ensure_fabric_api(server)
+            progress.update(100)
     except (OSError, ValueError, KeyError) as exc:
         problem(f'Fabric API is required before joining: {exc}')
         return 1
@@ -5065,8 +5067,10 @@ def cmd_join(args, index):
                                      headers={"User-Agent": USER_AGENT,
                                               "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            answer = json.loads(response.read(16384))
+        with task('Joining the community', 2, 4) as progress:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                answer = json.loads(response.read(16384))
+            progress.update(100)
     except urllib.error.HTTPError as exc:
         try:
             reason = json.loads(exc.read(4096)).get("detail") or exc.reason
@@ -5086,7 +5090,9 @@ def cmd_join(args, index):
         problem("the hub answered something that is not a community identity; nothing was written")
         return 1
     try:
-        write_owned(target, identity)
+        with task('Saving this server identity', 3, 4) as progress:
+            write_owned(target, identity)
+            progress.update(100)
     except (ValueError, OSError) as exc:
         problem(f"joined, but could not keep the identity: {exc}")
         say(Out.dim("  the code is spent; ask for a new one once the folder is writable"))
@@ -5095,16 +5101,21 @@ def cmd_join(args, index):
     say(f"{Out.ok('joined')}  this server is {Out.bold(name)} in the community around {hub}")
     say(Out.dim(f"  identity in {IDENTITY_FILE} (mode 600); its secret is never printed"))
     channel = answer.get("channel")
+    complete = True
     if isinstance(channel, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", channel):
         try:
             _companion_settings(contained(game_root, COMPANION_CONFIG), channel)
             say(Out.dim(f"  WaveChat here receives the community's chat and sends this server's to the WaveChat community channel {channel} (not a Discord channel)"))
         except (ValueError, OSError) as exc:
             problem(f"could not turn on WaveChat's relay in {COMPANION_CONFIG}: {exc}")
+            complete = False
     else:
         problem("the hub did not say which channel this server's chat goes to; an older hub?")
+        complete = False
 
     mods = game_root / "mods"
+    progress = Progress('Preparing WaveChat', 4, 4)
+    progress.update(0)
     present = sorted(mods.glob("wavechat-*.jar")) if mods.is_dir() else []
     if present:
         say(f"  WaveChat is already in mods/ ({present[0].name}); left as it is")
@@ -5113,17 +5124,23 @@ def cmd_join(args, index):
         if found is None:
             problem(why)
             say(Out.dim("  put the WaveChat jar for this version in mods/ by hand"))
+            complete = False
         else:
             url, digest, version = found
             destination = mods / url.rsplit("/", 1)[-1]
             got, error = download(url, destination, {"sha256": digest}, quiet=True)
             if got is None:
                 problem(f"WaveChat {version} did not arrive: {error}")
+                complete = False
             else:
                 say(f"{Out.ok('added')}  WaveChat {version} to mods/ (sha256 checked)")
+    if complete:
+        progress.update(100)
+    progress.finish()
     say()
     say("Restart the server and its players are in the community: same chat, same /link, "
         f"and `/chat {name} off` works on the others.")
+    Output().card('Community identity saved', 'w4ve run' if complete else 'w4ve doctor')
     return 0
 
 
