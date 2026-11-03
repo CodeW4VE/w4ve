@@ -118,6 +118,9 @@ def say(text=""):
 
 def problem(text):
     sys.stdout.flush()
+    progress = Output.active.get(id(sys.stdout))
+    if progress:
+        progress.finish()
     output = Output(sys.stderr)
     output.write(output.mark('bad', 'error: ' + str(text)))
     commands = re.findall(r'`(w4ve [^`]+)`', str(text))
@@ -6512,9 +6515,14 @@ def _main(argv=None):
         except KeyboardInterrupt:
             say("\ninterrupted")
             result = 130
+        except SystemExit as exc:
+            if exc.code and not Out.machine and Output.cards == cards:
+                repair = Output.last_next if Output.nexts != nexts else f'w4ve {args.cli_command} --help'
+                Output(sys.stderr).card('Command stopped before completion', repair, kind='bad')
+            raise
         if not Out.machine and Output.cards == cards:
             if result:
-                repair = Output.last_next if Output.nexts != nexts else f'w4ve {args.command} --help'
+                repair = Output.last_next if Output.nexts != nexts else f'w4ve {args.cli_command} --help'
                 Output(sys.stderr).card('Command needs attention', repair, kind='bad')
             else:
                 command_card(args)

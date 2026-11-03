@@ -132,6 +132,30 @@ class CliAppearanceTests(unittest.TestCase):
         self.assertEqual(args.cli_command, 'exec-service')
         self.assertTrue(w4ve.machine_output(args))
 
+    def test_main_content_matches_in_terminal_pipe_and_no_color(self):
+        commands = [('status',), ('doctor',), ('init', '--force', '--dry-run', '--mc', '1.21.1', '-y')]
+        for width in (60, 80, 120):
+            for command in commands:
+                outputs = []
+                for mode in ('color', 'pipe', 'no-color'):
+                    stream = io.StringIO() if mode == 'pipe' else Terminal()
+                    with mock.patch.dict(os.environ, {'COLUMNS': str(width), 'TERM': 'xterm'}), \
+                            mock.patch.object(w4ve, 'runtime_module', return_value=None), \
+                            mock.patch.object(w4ve, 'java_on_path', return_value=21), \
+                            contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+                        os.environ.pop('NO_COLOR', None)
+                        if mode == 'no-color':
+                            os.environ['NO_COLOR'] = ''
+                        self.cli(*command)
+                    content = stream.getvalue()
+                    if mode == 'color':
+                        self.assertIn('\033', content)
+                    else:
+                        self.assertNotIn('\033', content)
+                    outputs.append(plain(content))
+                self.assertEqual(outputs[0], outputs[1])
+                self.assertEqual(outputs[0], outputs[2])
+
 
 if __name__ == '__main__':
     unittest.main()
