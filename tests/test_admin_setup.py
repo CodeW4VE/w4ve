@@ -14,6 +14,22 @@ import w4ve
 
 
 class AutomaticSetupTests(unittest.TestCase):
+    def test_other_cli_paths_report_setup_failure_without_a_traceback(self):
+        with mock.patch.object(w4ve, 'cmd_update', side_effect=w4ve.SetupFailure('hub setup failed')), \
+                mock.patch.object(w4ve, 'load_index', return_value={'schema': 1}), \
+                contextlib.redirect_stderr(io.StringIO()) as out:
+            self.assertEqual(w4ve.main(['update']), 1)
+        self.assertIn('hub setup failed', out.getvalue())
+
+    def test_failed_preparation_is_not_reported_as_a_ready_installation(self):
+        server = mock.Mock(root=Path('.'))
+        server.state = {'pieces': {'demo': {}}}
+        with mock.patch.object(w4ve, 'missing_settings', return_value=[]), \
+                mock.patch.object(w4ve, 'prepare_configured_piece', return_value=1), \
+                mock.patch.object(w4ve, 'setup_next_step') as next_step:
+            self.assertEqual(w4ve.finish_install(server, 'demo', argparse.Namespace(dry_run=False)), 1)
+        next_step.assert_not_called()
+
     def test_required_link_cannot_finish_without_native_chat_and_discord(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

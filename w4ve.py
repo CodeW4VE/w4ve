@@ -1137,6 +1137,10 @@ def download(url, dest, expected_hashes=None, quiet=False):
         return None, str(err)
 
 
+class SetupFailure(RuntimeError):
+    pass
+
+
 def install_catalog_package(server, pid, release, asset, dry_run, quiet):
     """Download a `.w4ve` from the catalog and install it as a package.
 
@@ -1168,7 +1172,7 @@ def install_catalog_package(server, pid, release, asset, dry_run, quiet):
                                   dir=str(server.root))
         code = install_packages(server, [target], args, report=False)
         if code:
-            return False, f"{pid}: the package did not install"
+            raise SetupFailure(f'{pid}: installation/setup failed; review the error above, then run `w4ve configure {pid}`')
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return True, None
@@ -1942,9 +1946,13 @@ def cmd_install(args, index):
     changed = 0
     installed = []
     for pid, version in wanted.items():
-        did, message = install_one(server, index, pid, version,
-                                   args.file if len(wanted) == 1 else None,
-                                   dry_run=args.dry_run)
+        try:
+            did, message = install_one(server, index, pid, version,
+                                       args.file if len(wanted) == 1 else None,
+                                       dry_run=args.dry_run)
+        except SetupFailure as exc:
+            problem(str(exc))
+            return 1
         if message:
             say(message if did else f"{Out.warn('skip')}  {message}")
         changed += bool(did)
@@ -3855,7 +3863,9 @@ def install_packages(server, paths, args, report=True):
         if record.get("http"):
             say(Out.dim(f"    public routes: {', '.join(record['http'])}  "
                         f"(`w4ve http` writes the web server config)"))
-        finish_install(server, manifest.id, args)
+        finished = finish_install(server, manifest.id, args)
+        if finished:
+            return finished
     return report_pending(server, changed, args) if report else 0
 
 
@@ -3876,14 +3886,16 @@ def finish_install(server, pid, args):
             configure_args = argparse.Namespace(
                 id=pid, all=False, show=False, set=None,
                 dir=getattr(args, "dir", None), dry_run=False, yes=True)
-            cmd_configure(configure_args, None)
-            return
+            return cmd_configure(configure_args, None)
     if missing:
         say(Out.warn(f"    not configured yet: `w4ve configure {pid}`"))
     elif not args.dry_run:
-        prepare_configured_piece(Server(server.root), pid, args)
+        prepared = prepare_configured_piece(Server(server.root), pid, args)
+        if prepared:
+            return prepared
     if not missing:
         setup_next_step(Server(server.root), pid, entry)
+    return 0
 
 
 def remove_package(server, pid, args, quiet=False, keep_settings=False):
@@ -6421,6 +6433,9 @@ def main(argv=None):
         return 2
     try:
         return args.run(args, index)
+    except SetupFailure as exc:
+        problem(str(exc))
+        return 1
     except KeyboardInterrupt:
         say("\ninterrupted")
         return 130
