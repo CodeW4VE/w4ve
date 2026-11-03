@@ -11,6 +11,14 @@ import w4ve
 
 
 class InitExperienceTests(unittest.TestCase):
+    def test_eula_empty_reprompts_but_no_and_eof_cancel(self):
+        with mock.patch('builtins.input', side_effect=['', 'maybe', 'yes']) as prompt, contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(w4ve.ask_eula())
+        self.assertEqual(prompt.call_count, 3)
+        for answer in ('no', EOFError()):
+            with mock.patch('builtins.input', side_effect=[answer]):
+                self.assertFalse(w4ve.ask_eula())
+
     def test_invalid_version_fails_before_any_download_or_write(self):
         with tempfile.TemporaryDirectory() as directory:
             with mock.patch.object(w4ve, 'fabric_launcher_url') as fabric, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
