@@ -1,0 +1,28 @@
+import contextlib
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import w4ve
+
+
+class InitExperienceTests(unittest.TestCase):
+    def test_missing_folder_is_created_only_on_apply(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'new' / 'server'
+            for dry in (True, False):
+                argv = ['--dir', str(target), 'init', '--mc', '1.21.1', '-y']
+                if dry:
+                    argv.append('--dry-run')
+                with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(w4ve, 'java_on_path', return_value=21):
+                    self.assertEqual(w4ve.main(argv), 0)
+                self.assertEqual(target.exists(), not dry)
+            self.assertTrue((target / 'w4ve.toml').is_file())
+
+
+if __name__ == '__main__':
+    unittest.main()
