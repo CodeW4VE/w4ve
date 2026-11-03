@@ -81,7 +81,7 @@ class OutputTests(unittest.TestCase):
         progress = Progress('Downloading Minecraft', 1, 4, output)
         progress.update(25)
         output.write('A useful diagnostic')
-        self.assertIn('25%\nA useful diagnostic\n', stream.getvalue())
+        self.assertIn('25%\nA useful diagnostic\n', plain(stream.getvalue()))
         self.assertNotIn(id(stream), Output.active)
 
     def test_no_long_dash_or_ansi_in_plain_output(self):

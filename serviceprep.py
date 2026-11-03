@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import uuid
+from terminalui import Output, Progress
 
 REQUIREMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9_,.-]+\])?(?:[<>=!~][A-Za-z0-9.*+<>=!,~ -]+)?')
 
@@ -96,22 +97,35 @@ def prepare(server, name, **options):
             environment.pop(key, None)
         environment.update(PIP_DISABLE_PIP_VERSION_CHECK='1', PIP_NO_INPUT='1')
 
-        def run(command, timeout=300):
-            result = subprocess.run(command, env=environment, stdin=subprocess.DEVNULL,
-                capture_output=True, text=True, timeout=timeout)
-            if result.returncode:
-                raise ValueError('Python preparation failed; previous service interpreter preserved')
-            return result
+        log = target.with_suffix('.log')
+        def run(command, step, label, timeout=300):
+            progress = Progress(label, step, 4)
+            progress.update(0)
+            try:
+                result = subprocess.run(command, env=environment, stdin=subprocess.DEVNULL,
+                    capture_output=True, text=True, timeout=timeout)
+                # Keep pip detail out of the terminal. Package credentials in
+                # authenticated URLs are redacted; this log is owner-readable.
+                detail = re.sub(r'(https?://)[^/\s@]+@', r'\1[redacted]@', result.stdout + result.stderr)
+                fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                with os.fdopen(fd, 'a', encoding='utf-8') as stream:
+                    stream.write(label + '\n' + detail + '\n')
+                if result.returncode:
+                    raise ValueError('Python preparation failed; previous service interpreter preserved; log: ' + str(log))
+                progress.update(100)
+                return result
+            finally:
+                progress.finish()
 
-        run([selected['python'], '-m', 'venv', str(target)], timeout=120)
+        run([selected['python'], '-m', 'venv', str(target)], 1, 'Creating the Python environment', timeout=120)
         install = [str(interpreter), '-m', 'pip', 'install', '--disable-pip-version-check']
         if selected['no_index']:
             install.append('--no-index')
         if selected['wheelhouse']:
             install += ['--find-links', selected['wheelhouse']]
-        run(install + selected['requirements'])
-        run([str(interpreter), '-m', 'pip', 'check'])
-        installed = json.loads(run([str(interpreter), '-m', 'pip', 'list', '--format=json']).stdout)
+        run(install + selected['requirements'], 2, 'Installing service packages')
+        run([str(interpreter), '-m', 'pip', 'check'], 3, 'Checking package compatibility')
+        installed = json.loads(run([str(interpreter), '-m', 'pip', 'list', '--format=json'], 4, 'Recording installed packages').stdout)
         (target / 'preparation.json').write_text(json.dumps({**selected, 'installed': installed}, sort_keys=True, indent=2) + '\n')
         if (server.root / 'w4ve.toml').read_bytes() != configuration:
             raise ValueError('service configuration changed during preparation; previous interpreter preserved')
@@ -122,4 +136,5 @@ def prepare(server, name, **options):
         else:
             fields = {**raw, 'command': [str(interpreter), *raw['command'][1:]]}
             server.set_service(name, fields, owner=selected['owner'])
-        return {'interpreter': str(interpreter), 'requirements': selected['requirements'], 'extras': selected['extras']}
+        Output().write('Preparation log: ' + str(log))
+        return {'interpreter': str(interpreter), 'requirements': selected['requirements'], 'extras': selected['extras'], 'log': str(log)}
