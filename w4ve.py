@@ -2443,6 +2443,12 @@ def journey_next(server, rows=None, rt=None):
     thing that only needs time gets `status --wait`; nothing at all once
     everything runs (an arrow back to `status` was the 4-nov circle).
     """
+    # A move from MCDR has its own steps, and they come first (4-nov, MCDR
+    # test: the arrow after the plan said `w4ve run`, skipping the cutover,
+    # with MCDR possibly still running the same world).
+    phase = migration_state(server.root).get('phase')
+    if phase == 'planned':
+        return 'w4ve migrate mcdr cutover'
     if rows is None:
         rows = status_board(server, rt=rt if rt is not None else runtime_module())
     def order(row):
@@ -2465,6 +2471,8 @@ def journey_next(server, rows=None, rt=None):
         return 5
     for row in sorted((r for r in rows if not r['ok']), key=order):
         return row['repair'] or None
+    if phase == 'cutover':
+        return 'w4ve migrate mcdr verify'
     if not server.state['pieces']:
         return 'w4ve search'
     return None
@@ -2515,7 +2523,10 @@ def status_board(server, *, rt=None, processes=None, guardian=None):
             row('Minecraft', ready, game.get('state', 'stopped'), 'w4ve start' if guardian else 'w4ve run')
     for pid in server.state['pieces']:
         missing = missing_settings(server, pid)
-        row(pid + ' settings', not missing, 'configured' if not missing else 'missing answers', f'w4ve configure {pid}')
+        # Only pieces that have settings get a row: "fabric-api settings
+        # configured" said nothing (4-nov).
+        if missing or (server.state['pieces'][pid] or {}).get('settings'):
+            row(pid + ' settings', not missing, 'configured' if not missing else 'missing answers', f'w4ve configure {pid}')
         if (server.state['pieces'][pid]).get('pending_restart'):
             row(pid + ' activation', False, 'waiting for a Minecraft restart', 'w4ve restart' if guardian else 'w4ve run')
     for name, raw in (server.config.get('services') or {}).items():
