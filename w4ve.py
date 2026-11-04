@@ -3429,6 +3429,13 @@ def configured_answer(declaration, raw):
                 provider.discord_me(value)
             except provider.DiscoveryError as exc:
                 raise settings_module().SettingError(str(exc)) from None
+    if value and (declaration.name.endswith('_bin') or declaration.data.get('executable')):
+        # A program to run: checked now, not when it fails to start (4-nov,
+        # real test: "1" was taken as the Python and prepare said "no such file '1'").
+        found = shutil.which(str(value)) or (str(value) if os.access(str(value), os.X_OK) and Path(str(value)).is_file() else None)
+        if not found:
+            raise settings_module().SettingError(
+                f'there is no program called {value} here; the usual answer is python3')
     return value
 
 
