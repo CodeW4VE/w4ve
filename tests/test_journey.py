@@ -275,5 +275,33 @@ class ReloadTests(unittest.TestCase):
                         proc.stop(1)
 
 
+    def test_a_service_that_needs_the_api_gets_it_on_reload(self):
+        # 4-nov: the hub, installed after `run`, found "W4VE identity service
+        # unavailable" because the API only started with the guardian.
+        rt = w4ve.runtime_module()
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory)
+            guardian, _ = w4ve.runtime_pieces(server, rt)
+            self.assertIsNone(guardian.api)
+            sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']
+            (Path(directory) / 'w4ve.toml').write_text(
+                '[server]\nstart = "java -jar server.jar"\n\n[services.hub]\ncommand = '
+                + str(sleeper).replace("'", '"') + '\ncwd = "."\nw4ve_api = "identity"\n')
+            started = []
+            def fake_start():
+                guardian.api = mock.Mock()
+                started.append(True)
+                return True, 'started'
+            try:
+                with mock.patch.object(guardian, 'start_api', side_effect=fake_start),                         mock.patch.object(guardian, 'stop_api'):
+                    reply = guardian.handle({'cmd': 'reload'})
+                self.assertTrue(reply['ok'], reply)
+                self.assertTrue(started, 'the API should have been started for the identity service')
+            finally:
+                for proc in guardian.watched.values():
+                    with contextlib.suppress(Exception):
+                        proc.stop(1)
+
+
 if __name__ == '__main__':
     unittest.main()
