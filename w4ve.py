@@ -3672,6 +3672,8 @@ def cmd_configure(args, index):
         """The same skips as the loop below, to say "question 3 of 7"."""
         if d.when and not values.get(d.when):
             return False
+        if overridden(d):
+            return False
         if not d.required and not args.all and not (offered or optional_block):
             return False
         known = d.name in values and not (
@@ -3683,6 +3685,20 @@ def cmd_configure(args, index):
             return False
         return d.required or args.all or sys.stdin.isatty()
 
+    def overridden(d):
+        """An "unless" setting that is on makes this one moot (and off)."""
+        other = d.data.get('unless')
+        if not other:
+            return False
+        twin = next((x for x in declarations if x.name == other), None)
+        return bool(values.get(other, twin.default if twin is not None else None))
+
+    for d in declarations:
+        if overridden(d) and values.get(d.name):
+            note(f"{d.title} is off: {next((x.title for x in declarations if x.name == d.data['unless']), d.data['unless'])} "
+                 "already does it, and both together send every message twice")
+            values[d.name] = False
+
     optional_block = None
     # (position, setting, value before) of each question answered, so Esc can
     # go back to it (asked for on 4-nov). A while, not a for: going back jumps.
@@ -3692,6 +3708,8 @@ def cmd_configure(args, index):
         number += 1
         declaration = ordered[number]
         if declaration.when and not values.get(declaration.when):
+            continue
+        if overridden(declaration):
             continue
         known = declaration.name in values
         required_for_link = pid == 'wavechat-server' and values.get('require_link') is True and declaration.name in ('native_chat', 'discord_token')
