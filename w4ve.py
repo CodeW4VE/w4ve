@@ -3952,6 +3952,13 @@ def _configure_pairing(server, pid, entry):
         # "restart the companion" meant nothing to a new admin.
         say(f"{Out.sym('ok')} The {pid} mod on this server and its service are linked; "
             "it takes effect the next time Minecraft starts.")
+        from pairing import default_server_name
+        named = default_server_name(server.root)
+        if named in ('server', 'servers', 'minecraft', 'mc', 'srv', 'servidor', 'game'):
+            # 4-nov, real test: Discord showed "alice [server]" because the
+            # default folder is ~/server. Said now, while it is easy to change.
+            say(Out.dim(f"  In the shared chat this server shows as [{named}]. "
+                        f"A name players recognise: `w4ve community label {named} <name>`"))
     return 0
 
 
