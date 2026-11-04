@@ -143,6 +143,39 @@ class ArrowTests(unittest.TestCase):
                 terminalui.Output.runnable = staticmethod(lambda command: command)
             self.assertEqual(terminalui.Output.last_next, f'{launcher} run')
 
+    def test_a_long_arrow_is_never_broken_over_two_lines(self):
+        command = 'sudo apt update && sudo apt install python3-venv && /home/someone/.local/bin/w4ve prepare wavechat-hub --yes'
+        stream = io.StringIO()
+        terminalui.Output(stream, width=60).then(command)
+        arrow_lines = [line for line in stream.getvalue().splitlines() if line.strip()][1:]
+        self.assertEqual(len(arrow_lines), 1, stream.getvalue())
+        self.assertTrue(arrow_lines[0].endswith(command))
+
+    def test_enter_runs_the_next_step_at_a_terminal_only(self):
+        # Asked 4-nov: the next step without copy and paste.
+        args = argparse.Namespace(cli_command='status', yes=False)
+        terminalui.Output.last_next = '/home/x/.local/bin/w4ve run'
+        nexts = terminalui.Output.nexts - 1
+        tty = mock.Mock(isatty=mock.Mock(return_value=True))
+        with mock.patch.object(w4ve.sys, 'stdin', tty), mock.patch.object(w4ve.sys, 'stdout', tty), \
+                mock.patch.object(w4ve, 'ask', return_value=True) as asked, \
+                mock.patch.object(w4ve.os, 'execvp') as execvp, mock.patch.object(w4ve.os, 'name', 'posix'), \
+                mock.patch.dict(os.environ, {'W4VE_NO_OFFER': ''}):
+            w4ve.offer_next_step(args, nexts)
+        asked.assert_called_once()
+        execvp.assert_called_once_with('/bin/sh', ['/bin/sh', '-c', '/home/x/.local/bin/w4ve run'])
+        # never for a placeholder, a script, or when nothing was printed
+        for last, interactive, before in (('w4ve install <piece>', True, nexts),
+                                          ('w4ve run', False, nexts),
+                                          ('w4ve run', True, terminalui.Output.nexts)):
+            terminalui.Output.last_next = last
+            tty.isatty.return_value = interactive
+            with mock.patch.object(w4ve.sys, 'stdin', tty), mock.patch.object(w4ve.sys, 'stdout', tty), \
+                    mock.patch.object(w4ve, 'ask', return_value=True) as asked, \
+                    mock.patch.object(w4ve.os, 'execvp') as execvp, mock.patch.object(w4ve.os, 'name', 'posix'):
+                w4ve.offer_next_step(args, before)
+            execvp.assert_not_called()
+
     def test_a_failed_command_never_points_at_its_own_help(self):
         with tempfile.TemporaryDirectory() as directory:
             make_server(directory)

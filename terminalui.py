@@ -6,6 +6,7 @@ Machine documents bypass layout; NO_COLOR (even empty) disables all escapes.
 import os
 import re
 import shutil
+import textwrap
 import sys
 import threading
 
@@ -51,6 +52,20 @@ SPANISH = {
         '     Miro la carpeta que me digas y te muestro el plan. Nada cambia sin tu s\u00ed.',
     '  3) Nothing for now': '  3) Nada por ahora',
     '     Later: {}': '     Despu\u00e9s: {}',
+    # the same menu, next to the wave (4-nov)
+    '1) Create a new server': '1) Crear un server nuevo',
+    '   A Fabric server ready to play. I ask for the version and the folder.':
+        '   Un server Fabric listo para jugar. Te pregunto la versi\u00f3n y la carpeta.',
+    '2) Use a server I already have': '2) Usar un server que ya tengo',
+    '   I look at the folder you give me and show the plan. Nothing changes without your yes.':
+        '   Miro la carpeta que me digas y te muestro el plan. Nada cambia sin tu s\u00ed.',
+    '3) Nothing for now': '3) Nada por ahora',
+    '   Later: {}': '   Despu\u00e9s: {}',
+    'New terminals find `w4ve` by themselves. To use it in this one too:':
+        'Las terminales nuevas ya encuentran `w4ve`. Para usarlo tambi\u00e9n en esta:',
+    'Run it now?': '¿Lo corro ahora?',
+    'Everything is running.': 'Todo está andando.',
+    'Players connect to {}': 'Los jugadores se conectan a {}',
     'Choose 1, 2 or 3; that option does not exist.': 'Elige 1, 2 o 3; esa opci\u00f3n no existe.',
     'Server folder': 'Carpeta del server',
     'Any path; it is created if it does not exist.': 'Cualquier ruta; si no existe, la creo.',
@@ -291,7 +306,15 @@ class Output:
         command = type(self).runnable(command)
         type(self).nexts += 1
         type(self).last_next = command
-        self.write(Style.paint(self.symbol('next') + ' ' + command, Palette.title, self.stream))
+        # Never wrapped: a command broken over two lines is copied broken
+        # (4-nov, the apt + prepare arrow was cut at 100 columns). The
+        # terminal soft-wraps it, and copying a soft-wrapped line keeps it whole.
+        with self.lock:
+            progress = self.active.get(id(self.stream))
+            if progress:
+                progress.finish()
+            self.stream.write(Style.paint(self.symbol('next') + ' ' + command, Palette.title, self.stream) + '\n')
+            self.stream.flush()
 
     def then(self, command):
         """The last lines of a command that only shows something: what to do next.
@@ -324,15 +347,48 @@ class Output:
         shown = tr('empty') if default is None or default == '' else tr(str(default))
         return Style.paint(f'[{shown}] {self.symbol("step")} ', Palette.question, self.stream)
 
-    def banner(self, version):
-        self.write()
+    def banner(self, version, beside=()):
+        """The wave, and optionally text next to it (the installer's menu).
+
+        `beside` is a list of (text, palette code or None). Side by side when
+        the terminal is wide enough for the wave plus 40 columns of text, the
+        text wrapped to fit; otherwise below, as before. Asked for on 4-nov:
+        the menu next to the logo instead of a screen further down.
+        """
         truecolor = os.environ.get('COLORTERM', '').lower() in ('truecolor', '24bit')
+        logo = []
         for i, row in enumerate(wave_lines()):
             code = ('38;2;%d;%d;%d' % Palette.wave_rgb[i]) if truecolor else f'38;5;{Palette.wave_256[i]}'
-            self.write(Style.paint('  ' + row, code, self.stream))
-        self.write(Style.paint('  W4VE ' + version, Palette.title, self.stream))
-        self.write(Style.paint('  docs.w4ve.xyz', Palette.dim, self.stream))
+            logo.append(('  ' + row, code))
+        logo.append(('  W4VE ' + version, Palette.title))
+        logo.append(('  docs.w4ve.xyz', Palette.dim))
+        column = max(len(text) for text, _ in logo) + 4
+        room = self.width - column - 1
         self.write()
+        if not beside or room < 40:
+            for text, code in logo:
+                self.write(Style.paint(text, code, self.stream))
+            self.write()
+            for text, code in beside:
+                self.write(Style.paint(text, code, self.stream) if code else text)
+            return
+        lines = []
+        for text, code in beside:
+            text = str(tr(text))
+            indent = re.match(r' *', text).group()
+            pieces = textwrap.wrap(text, room, subsequent_indent=indent, break_on_hyphens=False) or ['']
+            lines.extend((piece, code) for piece in pieces)
+        top = max(0, (len(logo) - len(lines)) // 2) if len(lines) < len(logo) else 0
+        rows = max(len(logo), top + len(lines))
+        with self.lock:
+            for i in range(rows):
+                left, lcode = logo[i] if i < len(logo) else ('', None)
+                right, rcode = lines[i - top] if 0 <= i - top < len(lines) else ('', None)
+                shown = (Style.paint(left, lcode, self.stream) if lcode else left)
+                shown += ' ' * (column - len(left))
+                shown += Style.paint(right, rcode, self.stream) if rcode else right
+                self.stream.write(shown.rstrip() + '\n')
+            self.stream.flush()
 
     def table(self, rows):
         width = min(max((len(plain(row['name'])) for row in rows), default=0), self.width // 2 - 2)
