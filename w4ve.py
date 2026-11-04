@@ -2069,14 +2069,27 @@ def cmd_install(args, index):
     return result
 
 
+# Pieces installed or updated by this command, so their services restart once.
+JUST_INSTALLED = []
+
+
 def installation_card(server, args, changed=None):
     if args.dry_run:
         Output().card('Installation plan checked; no files changed', journey_next(server))
         return
-    finish_change(server, 'Installed' if changed is None else f'{changed} pieces installed or updated')
+    finish_change(server, 'Installed' if changed is None else f'{changed} pieces installed or updated',
+                  pids=list(JUST_INSTALLED))
 
 
-def finish_change(server, done):
+def services_of(server, pids):
+    """The services the given pieces put in w4ve.toml."""
+    out = []
+    for pid in pids:
+        out.extend((server.state["pieces"].get(pid) or {}).get("services") or [])
+    return out
+
+
+def finish_change(server, done, pids=()):
     """The end of every command that changed what the server runs.
 
     A running guardian learns about it first (4-nov: a hub installed after
@@ -2086,12 +2099,13 @@ def finish_change(server, done):
     rt = runtime_module()
     client = rt.Client(server.root) if rt is not None else None
     if client is not None and client.connected():
-        reply = reload_guardian(server, client)
-        if reply and reply.get('started'):
+        reply = reload_guardian(server, client, restart=services_of(server, pids))
+        if reply and (reply.get('started') or reply.get('restarted')):
             began = time.monotonic()
             while time.monotonic() - began < 30:
                 states = {p['name']: p for p in client.call({'cmd': 'status'}).get('processes', [])}
-                if all(states.get(n, {}).get('ready') is not None for n in reply['started']):
+                if all(states.get(n, {}).get('ready') is not None
+                       for n in reply.get('started', []) + reply.get('restarted', [])):
                     break
                 time.sleep(1)
     following = journey_next(server, rt=rt)
@@ -3671,7 +3685,7 @@ def cmd_configure(args, index):
         paired = _configure_pairing(server, pid, entry)
         result = paired or prepare_configured_piece(Server(server.root), pid, args)
         if not result:
-            finish_change(Server(server.root), f'{pid} settings saved')
+            finish_change(Server(server.root), f'{pid} settings saved', pids=[pid])
         return result
 
     asked = 0
@@ -3903,7 +3917,7 @@ def setup_next_step(server, pid, entry):
     if pid != 'wavechat-server':
         for line in entry.get('guide') or []:
             say('  ' + line)
-        finish_change(server, f'{pid} configured')
+        finish_change(server, f'{pid} configured', pids=[pid])
         return
     from pairing import contained
     import sourceprep
@@ -3936,7 +3950,7 @@ def setup_next_step(server, pid, entry):
         say(f'Next: add the WaveChat jar for Minecraft {server.mc} to {game / "mods"}; this package did not contain a compatible server jar.')
         Output().card('Hub configuration saved; the server jar is still needed', None)
     else:
-        finish_change(server, 'WaveChat configured')
+        finish_change(server, 'WaveChat configured', pids=[pid])
 
 
 def _configure_pairing(server, pid, entry):
@@ -4404,6 +4418,7 @@ def install_packages(server, paths, args, report=True):
             problem(f'cannot install the Minecraft dependency: {exc}')
             return 1
         changed += 1
+        JUST_INSTALLED.append(manifest.id)
         server.set_pin(manifest.id, manifest.version)
         say(f"{Out.sym('ok')} {manifest.id} {manifest.version} installed")
         if getattr(args, 'dry_run', False) and record.get("services"):
@@ -4450,6 +4465,13 @@ def finish_install(server, pid, args):
     if missing:
         say(Out.warn(f"    not configured yet: `w4ve configure {pid}`"))
     elif not args.dry_run:
+        # An update (or a reinstall) arrives with the settings already answered,
+        # so configure never runs and the pairing files the new copy needs were
+        # never written: the hub lost its identity and servers got 401 (4-nov).
+        # Pairing is idempotent: the same community and secret come back.
+        paired = _configure_pairing(Server(server.root), pid, server.state["pieces"].get(pid) or entry)
+        if paired:
+            return paired
         prepared = prepare_configured_piece(Server(server.root), pid, args)
         if prepared:
             return prepared
@@ -6169,7 +6191,7 @@ def runtime_pieces(server, rt):
             pid = owner_of(server, "services", service["name"])
             if "not configured" in why and pid:
                 note(f"  run `w4ve configure {pid}`")
-    guardian.reloader = lambda: reload_services(server.root, rt, guardian)
+    guardian.reloader = lambda restart=(): reload_services(server.root, rt, guardian, restart)
     for timer in rt.timers_from(server.config):
         pid = owner_of(server, "timer", timer["name"])
         timer, answers = with_answers(server, pid, timer)
@@ -6222,7 +6244,7 @@ def register_service(server, rt, guardian, service, module=None):
     return None
 
 
-def reload_services(root, rt, guardian):
+def reload_services(root, rt, guardian, restart=()):
     """Inside a running guardian: make its services match w4ve.toml again.
 
     New ones are registered and started, gone ones stopped, changed ones that
@@ -6241,11 +6263,17 @@ def reload_services(root, rt, guardian):
         with contextlib.suppress(Exception):
             proc.stop()
         removed.append(name)
+    restarted = []
     for name, service in wanted.items():
         current = guardian.watched.get(name)
         if current is not None:
             running = current.state in ("starting", "running")
-            if running or list(current.command) == list(with_answers(
+            if running and name in restart:
+                # Its piece was just installed, updated or configured: the
+                # running process has the old code or the old settings.
+                current.stop()
+                restarted.append(name)
+            elif running or list(current.command) == list(with_answers(
                     server, owner_of(server, "services", name), service)[0]["command"]):
                 continue
         why = register_service(server, rt, guardian, service, module)
@@ -6262,13 +6290,14 @@ def reload_services(root, rt, guardian):
             needs_api_before = True
         ok, message = guardian.watched[name].start()
         if ok:
-            started.append(name)
+            (started if name not in restarted else []).append(name)
         else:
             skipped[name] = message
     if (guardian.identity_services or guardian.event_services) and guardian.api is None:
         guardian.start_api()  # a service that needs it is already running without it
     guardian.snapshot()
-    return {"ok": True, "started": started, "skipped": skipped, "removed": removed}
+    return {"ok": True, "started": started, "skipped": skipped, "removed": removed,
+            "restarted": [n for n in restarted if n not in skipped]}
 
 
 def service_execution(server, name, command, python_module=None, *, issue_tokens=True):
@@ -6751,17 +6780,19 @@ def cmd_restart(args, index):
     return 0
 
 
-def reload_guardian(server, client, quiet=False):
+def reload_guardian(server, client, quiet=False, restart=()):
     """Tell a running guardian that w4ve.toml changed: new services start, gone ones stop."""
     if not client.connected():
         return None
-    reply = client.call({"cmd": "reload"}, timeout=120)
+    reply = client.call({"cmd": "reload", "restart": list(restart)}, timeout=180)
     if not reply.get("ok"):
         if not quiet:
             note(f"W4VE could not load the new services yet: {reply.get('error') or reply.get('message')}")
         return reply
     for name in reply.get("started", []):
         say(f"{Out.sym('ok')} {name} started")
+    for name in reply.get("restarted", []):
+        say(f"{Out.sym('ok')} {name} restarted with the new version and settings")
     for name, why in (reply.get("skipped") or {}).items():
         say(Out.warn(f"{name} not started: {why}"))
     for name in reply.get("removed", []):

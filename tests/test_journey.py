@@ -313,6 +313,31 @@ class ReloadTests(unittest.TestCase):
                         proc.stop(1)
 
 
+    def test_an_updated_piece_gets_its_running_service_restarted(self):
+        # 4-nov: reinstalling the hub left the old process running with its
+        # files replaced underneath; configure never reached a running service.
+        rt = w4ve.runtime_module()
+        with tempfile.TemporaryDirectory() as directory:
+            sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']
+            (Path(directory) / 'w4ve.toml').write_text(
+                '[server]\nstart = "java -jar server.jar"\n\n[services.hub]\ncommand = '
+                + str(sleeper).replace("'", '"') + '\ncwd = "."\n')
+            server = w4ve.Server(directory)
+            guardian, _ = w4ve.runtime_pieces(server, rt)
+            try:
+                guardian.watched['hub'].start()
+                first = guardian.watched['hub'].pid
+                self.assertEqual(guardian.handle({'cmd': 'reload'})['restarted'], [])
+                self.assertEqual(guardian.watched['hub'].pid, first)
+                reply = guardian.handle({'cmd': 'reload', 'restart': ['hub']})
+                self.assertEqual(reply['restarted'], ['hub'])
+                self.assertNotEqual(guardian.watched['hub'].pid, first)
+                self.assertEqual(guardian.watched['hub'].state, 'running')
+            finally:
+                for proc in guardian.watched.values():
+                    with contextlib.suppress(Exception):
+                        proc.stop(1)
+
     def test_stop_then_start_right_away_is_never_a_crash(self):
         # 4-nov, real test: `w4ve restart` started the new process before the
         # old one's exit was recorded, and that exit read as a crash of the new.
