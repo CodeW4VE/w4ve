@@ -124,6 +124,12 @@ class CommunityTests(unittest.TestCase):
             found, why = w4ve._companion_for(server, "https://hub.test/dl/latest.json")
         self.assertIsNone(found)
 
+    def test_the_client_index_also_lists_the_versions_a_jar_covers(self):
+        import package
+        self.assertEqual(package.covered_versions('>=1.21 <1.21.2'), ['1.21', '1.21.1'])
+        self.assertEqual(package.covered_versions('1.21.4'), [])
+        self.assertEqual(package.covered_versions('>=1.21 <1.22'), [])  # not one simple line: no guessing
+
     def test_a_community_server_without_the_mod_is_not_green(self):
         with tempfile.TemporaryDirectory() as directory:
             server = make_server(directory)

@@ -60,6 +60,29 @@ RELOADS = ("hot", "restart", "never")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
+
+def jar_minecraft(path):
+    """The `depends.minecraft` a Fabric jar declares, or None."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as jar:
+            return json.loads(jar.read("fabric.mod.json")).get("depends", {}).get("minecraft")
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return None
+
+
+def covered_versions(spec):
+    """Patch versions inside one simple range of one line: ">=1.21 <1.21.2" -> 1.21, 1.21.1."""
+    if not isinstance(spec, str):
+        return []
+    low = re.search(r">=\s*(\d+)\.(\d+)(?:\.(\d+))?", spec)
+    high = re.search(r"<\s*(\d+)\.(\d+)\.(\d+)", spec)
+    if not low or not high or low.group(1, 2) != high.group(1, 2):
+        return []
+    line = "%s.%s" % low.group(1, 2)
+    start, end = int(low.group(3) or 0), min(int(high.group(3)), int(low.group(3) or 0) + 20)
+    return [line if patch == 0 else "%s.%d" % (line, patch) for patch in range(start, end)]
+
 class PackageError(Exception):
     """Something about the package is wrong, and the message says what."""
 
@@ -674,6 +697,12 @@ class Install:
                 "file": name,
                 "sha256": jars[relative],
             }
+        # A build also serves the versions its own range covers: the 1.21 jar
+        # says ">=1.21 <1.21.2", so 1.21.1 finds it too (4-nov, real test: a
+        # 1.21.1 server joined and got no mod). An exact build always wins.
+        for mc, entry in list(index["minecraft"].items()):
+            for alias in covered_versions(jar_minecraft(root / "w4ve" / "client" / entry["file"])):
+                index["minecraft"].setdefault(alias, dict(entry))
         path = root / "w4ve" / "client" / "latest.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
