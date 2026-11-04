@@ -107,7 +107,7 @@ VERSION_TOKEN = re.compile(r"\d+\.\d+(?:\.\d+)?")
 # --------------------------------------------------------------------- output
 
 from terminalui import Output, Palette, Progress, Style as Out, WAVE, wave_lines
-from terminalui import plain
+from terminalui import plain, read_line, GoBack
 
 
 def banner():
@@ -159,9 +159,9 @@ def ask(question, default=False):
         return default
     while True:
         try:
-            answer = input(Output().prompt(question, 'yes' if default else 'no',
-                                           '1) Yes   2) No')).strip().lower()
-        except (EOFError, KeyboardInterrupt):
+            answer = read_line(Output().prompt(question, 'yes' if default else 'no', '1) Yes   2) No'),
+                               default='yes' if default else 'no', options=('yes', 'no')).strip().lower()
+        except EOFError:
             say()
             return False
         if not answer:
@@ -1545,13 +1545,17 @@ def fabric_launcher_url(mc):
     return f"{FABRIC_META}/loader/{mc}/{loader}/{installer}/server/jar", loader
 
 
-def ask_text(question, default=""):
-    """A line of text. Non interactive gets the default, like ask()."""
+def ask_text(question, default="", paths=False, options=()):
+    """A line of text. Non interactive gets the default, like ask().
+
+    Ctrl+C stops the command (it used to answer the default and carry on).
+    """
     if not sys.stdin.isatty():
         return default
     try:
-        answer = input(Output().prompt(question, default)).strip()
-    except (EOFError, KeyboardInterrupt):
+        answer = read_line(Output().prompt(question, default), default=default,
+                           paths=paths, options=options).strip()
+    except EOFError:
         say()
         return default
     return answer or default
@@ -1560,8 +1564,10 @@ def ask_text(question, default=""):
 def ask_eula():
     while True:
         try:
-            answer = input(Output().prompt('Do you accept the Minecraft EULA? Type yes or no', 'no', 'An explicit yes is needed to create your server.')).strip().lower()
-        except (EOFError, KeyboardInterrupt):
+            answer = read_line(Output().prompt('Do you accept the Minecraft EULA? Type yes or no', 'no',
+                                               'An explicit yes is needed to create your server.'),
+                               options=('yes', 'no')).strip().lower()
+        except EOFError:
             return False
         if answer in ('yes', 'y', 'si', 'sí'):
             return True
@@ -1620,7 +1626,7 @@ def cmd_init(args, index):
             # Never the home folder itself by default (4-nov: Enter made a
             # server right in ~, next to everything else the person has).
             suggested = Path.home() / 'server' if root == Path.home().resolve() else root
-            root = Path(ask_text('Server folder', str(suggested))).expanduser().resolve()
+            root = Path(ask_text('Server folder', str(suggested), paths=True)).expanduser().resolve()
     path = root / "w4ve.toml"
     if path.exists() and not args.force:
         problem(f"this folder is already set up ({path.name} is here)")
@@ -1681,21 +1687,10 @@ def cmd_init(args, index):
             create = ask("Make a new Fabric server here?", default=True)
         else:
             say(Out.dim("  `w4ve init --create --mc <version> --accept-eula` makes one"))
-    if create and not mc:
-        if interactive:
-            say('1) Minecraft 1.21.1 (recommended)')
-            say('2) Minecraft 26.3')
-            while True:
-                selected = ask_text('Minecraft version or number', default='1.21.1')
-                mc = {'1': '1.21.1', '2': '26.3'}.get(selected, selected)
-                if re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,2}(?:\.[0-9]{1,2})?', mc):
-                    break
-                problem('choose 1, 2, or write a version such as 1.21.1')
-        else:
-            mc = None
-        if not mc:
-            problem("say which Minecraft version to make: --mc 1.21")
-            return 2
+    asked_version = bool(create and not mc and interactive)
+    if create and not mc and not interactive:
+        problem("say which Minecraft version to make: --mc 1.21")
+        return 2
     memory = getattr(args, 'memory', None)
     if memory is not None and (not math.isfinite(float(memory)) or float(memory) <= 0):
         problem('--memory must be a positive number of GiB, such as 1.5 or 3')
@@ -1704,42 +1699,68 @@ def cmd_init(args, index):
     if create:
         heap_mib = int(float(memory) * 1024)
         start = f"java -Xms{min(512, heap_mib)}M -Xmx{heap_mib}M -jar {LAUNCHER} nogui"
-    if not mc:
+    if not mc and not asked_version:
         mc = "1.21"
         note("could not tell the Minecraft version, writing 1.21: "
              "change `mc` in w4ve.toml if it is another one")
-
-    # 3. The plan. Nothing here moves or deletes a file.
     adopting = bool(index and (mods or plugins))
-    say()
-    say(Out.bold("Plan"))
-    say(f"  write w4ve.toml: Minecraft {mc}, game in {game_dir}/"
-        + (", start command copied from MCDR" if start and not create and mcdr else ""))
-    if adopting:
-        say(f"  write down the {len(mods) + len(plugins)} mods and plugins already here")
-    if create:
-        say(f"  download the Fabric server launcher for Minecraft {mc} into {LAUNCHER}")
-        say(f"  start it with {memory} GB of memory (--memory changes it)")
-        say(f"  write eula.txt, only if you accept the Minecraft EULA")
-    say(Out.dim("  nothing is moved or deleted"))
-    if args.dry_run:
-        say(Out.dim("\ndry run, nothing was written"))
-        return 0
-    if interactive and (create or adopting) and not ask("Go ahead?", default=True):
-        say("nothing was written")
-        return 0
 
-    # The EULA is the user's to accept, never ours, so it is asked before a
-    # single byte is downloaded: a server that cannot start is not a server.
+    # Version, plan and EULA are steps: Esc at one goes back to the one
+    # before (asked for on 4-nov), Esc at the first leaves without writing.
+    step = 'version' if asked_version else 'plan'
+    while True:
+        try:
+            if step == 'version':
+                say()
+                say('1) Minecraft 1.21.1 (recommended)')
+                say('2) Minecraft 26.3')
+                while True:
+                    selected = ask_text('Minecraft version or number', default='1.21.1',
+                                        options=('1.21.1', '26.3'))
+                    mc = {'1': '1.21.1', '2': '26.3'}.get(selected, selected)
+                    if re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,2}(?:\.[0-9]{1,2})?', mc):
+                        break
+                    problem('choose 1, 2, or write a version such as 1.21.1')
+                step = 'plan'
+            if step == 'plan':
+                # 3. The plan. Nothing here moves or deletes a file.
+                say()
+                say(Out.bold("Plan"))
+                say(f"  write w4ve.toml: Minecraft {mc}, game in {game_dir}/"
+                    + (", start command copied from MCDR" if start and not create and mcdr else ""))
+                if adopting:
+                    say(f"  write down the {len(mods) + len(plugins)} mods and plugins already here")
+                if create:
+                    say(f"  download the Fabric server launcher for Minecraft {mc} into {LAUNCHER}")
+                    say(f"  start it with {memory} GB of memory (--memory changes it)")
+                    say(f"  write eula.txt, only if you accept the Minecraft EULA")
+                say(Out.dim("  nothing is moved or deleted"))
+                if args.dry_run:
+                    say(Out.dim("\ndry run, nothing was written"))
+                    return 0
+                if interactive and (create or adopting) and not ask("Go ahead?", default=True):
+                    say("nothing was written")
+                    return 0
+                step = 'eula'
+            if step == 'eula':
+                # The EULA is the user's to accept, never ours, so it is asked before a
+                # single byte is downloaded: a server that cannot start is not a server.
+                if create and not accept_eula:
+                    say()
+                    say(f"Minecraft needs you to accept its EULA: {EULA_URL}")
+                    accept_eula = interactive and ask_eula()
+                if create and not accept_eula:
+                    problem("not making a server without the EULA accepted "
+                            "(--accept-eula says you do)")
+                    return 1
+                break
+        except GoBack:
+            previous = {'eula': 'plan', 'plan': 'version' if asked_version else None}.get(step)
+            if previous is None:
+                raise
+            say(Out.dim('  (back)'))
+            step = previous
     if create:
-        if not accept_eula:
-            say()
-            say(f"Minecraft needs you to accept its EULA: {EULA_URL}")
-            accept_eula = interactive and ask_eula()
-        if not accept_eula:
-            problem("not making a server without the EULA accepted "
-                    "(--accept-eula says you do)")
-            return 1
         try:
             with task('Finding Fabric for Minecraft ' + mc, 1, 3) as progress:
                 url, version = fabric_launcher_url(mc)
@@ -3327,8 +3348,8 @@ def _prompt(text, default=None):
     if not sys.stdin.isatty():
         return default
     try:
-        answer = input(Output().prompt(text, default)).strip()
-    except (EOFError, KeyboardInterrupt):
+        answer = read_line(Output().prompt(text, default), default=default).strip()
+    except EOFError:
         say()
         raise SystemExit(1)
     return answer or default
@@ -3648,7 +3669,13 @@ def cmd_configure(args, index):
         return d.required or args.all or sys.stdin.isatty()
 
     optional_block = None
-    for number, declaration in enumerate(ordered):
+    # (position, setting, value before) of each question answered, so Esc can
+    # go back to it (asked for on 4-nov). A while, not a for: going back jumps.
+    history = []
+    number = -1
+    while number + 1 < len(ordered):
+        number += 1
+        declaration = ordered[number]
         if declaration.when and not values.get(declaration.when):
             continue
         known = declaration.name in values
@@ -3688,17 +3715,40 @@ def cmd_configure(args, index):
                 names = [d.title for d in rest]
                 shown = ', '.join(names[:4]) + (f' and {len(names) - 4} more' if len(names) > 4 else '')
                 say(Out.dim('  ' + shown))
-                optional_block = ask("Go through the optional ones now?", default=False)
+                try:
+                    optional_block = ask("Go through the optional ones now?", default=False)
+                except GoBack:
+                    if not history:
+                        raise
+                    number, name, before = history.pop()
+                    values.pop(name, None) if before is None else values.__setitem__(name, before)
+                    asked -= 1
+                    optional_block = None
+                    number -= 1
+                    say(Out.dim('  (back)'))
+                    continue
                 if not optional_block:
                     say(Out.dim(f"    later: w4ve configure {pid} --all"))
             if not optional_block:
                 continue
         # Recounted each time: an answer can open questions that depend on it.
         total = asked + 1 + sum(1 for later in ordered[number + 1:] if will_ask(later))
-        answer = _ask_one(declaration, values.get(declaration.name), values,
-                          server, pid, args, position=f'[{asked + 1}/{total}] ')
+        try:
+            answer = _ask_one(declaration, values.get(declaration.name), values,
+                              server, pid, args, position=f'[{asked + 1}/{total}] ')
+        except GoBack:
+            if not history:
+                raise  # the first question: out, nothing more changed
+            number, name, before = history.pop()
+            values.pop(name, None) if before is None else values.__setitem__(name, before)
+            asked -= 1
+            number -= 1
+            say(Out.dim('  (back)'))
+            continue
         if answer is None:
             continue
+        history.append((number, declaration.name, None if values.get(declaration.name) is None
+                        else values.get(declaration.name)))
         values[declaration.name] = answer
         asked += 1
         if declaration.secret:
@@ -7315,8 +7365,13 @@ def _main(argv=None):
             problem(str(exc))
             result = 1
         except KeyboardInterrupt:
-            say("\ninterrupted")
+            # Ctrl+C at a question or while working: out, cleanly, no traceback.
+            say(Out.dim("Stopped. Nothing else was changed."))
             result = 130
+        except GoBack:
+            # Esc at the first question: there is nothing before it, so out.
+            say(Out.dim("Stopped. Nothing else was changed."))
+            result = 3
         except Exception as exc:
             if os.environ.get('W4VE_DEBUG'):
                 raise
@@ -7394,7 +7449,11 @@ def offer_next_step(args, nexts):
             or os.environ.get('W4VE_NO_OFFER') or getattr(args, 'yes', False)
             or not (sys.stdin.isatty() and sys.stdout.isatty())):
         return
-    if not ask('Run it now?', default=True):
+    try:
+        if not ask('Run it now?', default=True):
+            return
+    except (GoBack, KeyboardInterrupt, EOFError):
+        say()  # Esc, Ctrl+C or Ctrl+D here mean "not now", never a traceback
         return
     sys.stdout.flush()
     sys.stderr.flush()
