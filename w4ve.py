@@ -7387,6 +7387,10 @@ def _main(argv=None):
             if exc.code and not Out.machine and Output.cards == cards and Output.nexts == nexts:
                 Output(sys.stderr).card(None, journey_after_error(args), kind='bad')
             raise
+        if result in (3, 130):
+            # Ctrl+C, Ctrl+D or Esc at the first question: the person chose to
+            # leave. No next step, no "Run it now?" (4-nov, found by the keys test).
+            return result
         if not Out.machine and Output.cards == cards:
             if result:
                 if Output.nexts == nexts:
