@@ -6140,8 +6140,10 @@ def cmd_prepare(args, index):
         why = str(exc) if isinstance(exc, ValueError) else f'{type(exc).__name__}: {exc}'
         problem(f"{args.service} could not be prepared: {why}")
         if 'python3-venv' in why:
-            # One line that fixes it and tries again, pasteable as it is.
-            Output().then(f'sudo apt install python3-venv && w4ve prepare {args.service} --yes')
+            # One line that fixes it and tries again, pasteable as it is. With
+            # `apt update` first: a fresh machine or container has no package
+            # lists yet and answers "no installation candidate" (4-nov).
+            Output().then(f'sudo apt update && sudo apt install python3-venv && w4ve prepare {args.service} --yes')
         else:
             say(Out.dim('  Nothing was changed; the service keeps the environment it had.'))
             Output().then(f'w4ve prepare {args.service}')

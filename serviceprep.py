@@ -117,7 +117,7 @@ def prepare(server, name, **options):
                     if 'ensurepip is not available' in detail or 'No module named venv' in detail:
                         version = '%d.%d' % sys.version_info[:2]
                         raise ValueError(f'this Python cannot create environments: the system needs python3-venv. '
-                                         f'Install it with `sudo apt install python3-venv` (or python{version}-venv) '
+                                         f'Install it with `sudo apt update && sudo apt install python3-venv` (or python{version}-venv) '
                                          f'and run the same command again; log: {log}')
                     raise ValueError('Python preparation failed; previous service interpreter preserved; log: ' + str(log))
                 progress.update(100)
@@ -134,7 +134,7 @@ def prepare(server, name, **options):
             version = subprocess.run([selected['python'], '-c', 'import sys; print("%d.%d" % sys.version_info[:2])'],
                                      stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30).stdout.strip()
             raise ValueError('this Python cannot create environments: the system needs python3-venv. '
-                             f'Install it with `sudo apt install python3-venv` (or python{version or "3"}-venv) '
+                             f'Install it with `sudo apt update && sudo apt install python3-venv` (or python{version or "3"}-venv) '
                              'and run the same command again')
         run([selected['python'], '-m', 'venv', str(target)], 1, 'Creating the Python environment', timeout=120)
         install = [str(interpreter), '-m', 'pip', 'install', '--disable-pip-version-check']
