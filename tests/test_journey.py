@@ -119,6 +119,30 @@ class ArrowTests(unittest.TestCase):
                 command = w4ve.runnable_here(Path.cwd().resolve(), 'w4ve status')
             self.assertEqual(command, f'{launcher} status')
 
+    def test_the_printed_arrow_is_pasteable_not_just_the_helper(self):
+        # The helper was right and the printed arrow was not wired to it.
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as bin_dir:
+            make_server(directory)
+            launcher = Path(bin_dir) / 'w4ve'
+            launcher.write_text('#!/usr/bin/env python3\n')
+            terminalui.Output.last_next = ''
+            client = mock.Mock(connected=mock.Mock(return_value=False))
+            runtime = mock.Mock(Client=mock.Mock(return_value=client))
+            cwd = os.getcwd()
+            os.chdir(directory)
+            try:
+                with mock.patch.object(w4ve, 'runtime_module', return_value=runtime), \
+                        mock.patch.object(w4ve.shutil, 'which', return_value=None), \
+                        mock.patch.object(sys, 'argv', [str(launcher)]), \
+                        mock.patch.dict(os.environ, {'W4VE_COMMAND': ''}), \
+                        mock.patch.object(w4ve, 'load_index', return_value={'schema': 1, 'pieces': {}, 'profiles': {}}), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    w4ve.main(['status'])
+            finally:
+                os.chdir(cwd)
+                terminalui.Output.runnable = staticmethod(lambda command: command)
+            self.assertEqual(terminalui.Output.last_next, f'{launcher} run')
+
     def test_a_failed_command_never_points_at_its_own_help(self):
         with tempfile.TemporaryDirectory() as directory:
             make_server(directory)
