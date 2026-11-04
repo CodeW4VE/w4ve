@@ -25,8 +25,9 @@ class Palette:
                 (104, 190, 244), (92, 180, 242), (80, 170, 240),
                 (68, 160, 236), (58, 150, 232), (50, 140, 228))
     wave_256 = (117, 117, 117, 117, 75, 75, 75, 33, 33)
+    wait = '33'
     symbols = {'ok': ('✓', 'ok'), 'warn': ('⚠', '!!'), 'bad': ('✗', 'xx'),
-               'step': ('›', '>'), 'next': ('→', '->')}
+               'step': ('›', '>'), 'next': ('→', '->'), 'wait': ('…', '..')}
 
 
 def plain(text):
@@ -280,14 +281,27 @@ class Output:
     def mark(self, kind, text):
         return Style.paint(self.symbol(kind) + ' ' + str(tr(text)), getattr(Palette, kind, Palette.title), self.stream)
 
+    # Every arrow goes through this before it is printed, so it can be pasted
+    # as is from where the person is standing (w4ve.py sets it: `cd` into the
+    # server, full path while the shell has no PATH yet). Found 4-nov: `run`
+    # said "w4ve status" to a shell that answered "command not found".
+    runnable = staticmethod(lambda command: command)
+
     def next(self, command):
+        command = type(self).runnable(command)
         type(self).nexts += 1
         type(self).last_next = command
         self.write(Style.paint(self.symbol('next') + ' ' + command, Palette.title, self.stream))
 
     def then(self, command):
-        """The last lines of a command that only shows something: what to do next."""
+        """The last lines of a command that only shows something: what to do next.
+
+        No command means there is nothing left to do, which is said by saying
+        nothing: an arrow back to `status` is how the 4-nov test went in circles.
+        """
         type(self).cards += 1
+        if not command:
+            return
         self.write()
         self.write(Style.paint('Next step:', Palette.dim, self.stream))
         self.next(command)
@@ -295,7 +309,10 @@ class Output:
     def card(self, done, command, kind='ok'):
         type(self).cards += 1
         self.write()
-        self.write(self.mark(kind, done))
+        if done:
+            self.write(self.mark(kind, done))
+        if not command:
+            return
         self.write(Style.paint('Next step:', Palette.dim, self.stream))
         self.next(command)
 
@@ -326,6 +343,8 @@ class Output:
                 self.write('  ' + Style.paint(name, Palette.title, self.stream))
                 name = ''
             kind = row.get('kind') or ('ok' if row['ok'] else 'bad')
+            if kind not in Palette.symbols:
+                kind = 'ok' if row['ok'] else 'bad'
             mark = Style.paint(self.symbol(kind), getattr(Palette, kind), self.stream)
             detail = Style.paint(row['detail'], Palette.dim, self.stream)
             self.write('  ' + mark + ' ' + name.ljust(width) + '  ' + detail)

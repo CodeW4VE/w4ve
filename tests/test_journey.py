@@ -1,0 +1,183 @@
+"""The admin's way forward, as found broken by the 4-nov new-admin test.
+
+Every test here is one place where following the "Next step" arrows went in a
+circle, pointed at a command that could not work, or never moved forward.
+"""
+import argparse
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import w4ve  # noqa: E402
+import terminalui  # noqa: E402
+
+
+def make_server(directory, services=None, pieces=None):
+    root = Path(directory)
+    text = '[server]\nstart = "java -jar server.jar"\n'
+    for name, command in (services or {}).items():
+        text += f'\n[services.{name}]\ncommand = {command!r}\ncwd = "."\n'.replace("'", '"')
+    (root / 'w4ve.toml').write_text(text)
+    server = w4ve.Server(root)
+    for pid, entry in (pieces or {}).items():
+        server.state['pieces'][pid] = entry
+    server.save_state()
+    return w4ve.Server(root)
+
+
+class PendingRestartTests(unittest.TestCase):
+    def test_pending_clears_after_any_start_of_minecraft(self):
+        # 4-nov: three restarts by hand and the board still said "waiting".
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory, pieces={'demo': {'version': '1', 'pending_restart': True}})
+            since = server.state['pieces']['demo']['pending_since']
+            game = {'name': 'server', 'state': 'running', 'ready': True, 'started_at': since - 5}
+            w4ve.settle_pending(server, game)
+            self.assertTrue(w4ve.Server(directory).state['pieces']['demo'].get('pending_restart'))
+            game['started_at'] = since + 5
+            w4ve.settle_pending(server, game)
+            self.assertFalse(w4ve.Server(directory).state['pieces']['demo'].get('pending_restart'))
+            self.assertNotIn('pending_since', w4ve.Server(directory).state['pieces']['demo'])
+
+    def test_activation_row_points_to_restart_not_to_a_compound_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory, pieces={'demo': {'version': '1', 'pending_restart': True}})
+            game = {'name': 'server', 'state': 'running', 'ready': True,
+                    'started_at': server.state['pieces']['demo']['pending_since'] - 1}
+            rows = w4ve.status_board(server, processes=[game], guardian=True)
+            row = next(r for r in rows if r['name'] == 'demo activation')
+            self.assertEqual(row['repair'], 'w4ve restart')
+
+
+class JourneyTests(unittest.TestCase):
+    def test_answers_come_before_starting_anything(self):
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory, pieces={'demo': {'version': '1'}})
+            with mock.patch.object(w4ve, 'missing_settings', side_effect=lambda s, pid: ['token']):
+                rows = w4ve.status_board(server, processes=[], guardian=False)
+                self.assertEqual(w4ve.journey_next(server, rows), 'w4ve configure demo')
+
+    def test_everything_running_has_no_arrow(self):
+        # An arrow back to `status` when all is green was the 4-nov circle.
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory, pieces={'demo': {'version': '1'}})
+            game = {'name': 'server', 'state': 'running', 'ready': True, 'started_at': time.time()}
+            rows = w4ve.status_board(server, processes=[game], guardian=True)
+            self.assertIsNone(w4ve.journey_next(server, rows))
+
+    def test_no_pieces_points_forward_to_the_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory)
+            game = {'name': 'server', 'state': 'running', 'ready': True, 'started_at': time.time()}
+            rows = w4ve.status_board(server, processes=[game], guardian=True)
+            self.assertEqual(w4ve.journey_next(server, rows), 'w4ve search')
+
+    def test_starting_is_a_wait_not_a_repair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory)
+            game = {'name': 'server', 'state': 'starting', 'ready': None}
+            rows = w4ve.status_board(server, processes=[game], guardian=True)
+            self.assertEqual(w4ve.journey_next(server, rows), 'w4ve status --wait')
+            self.assertEqual(rows[1]['kind'], 'wait')
+
+    def test_status_and_doctor_never_send_each_other_round(self):
+        with tempfile.TemporaryDirectory() as directory:
+            make_server(directory, pieces={'demo': {'version': '1'}})
+            game = {'name': 'server', 'state': 'running', 'ready': True, 'started_at': time.time()}
+            client = mock.Mock(connected=mock.Mock(return_value=True),
+                               call=mock.Mock(return_value={'ok': True, 'processes': [game]}))
+            runtime = mock.Mock(Client=mock.Mock(return_value=client))
+            arrows = []
+            for command in ('status', 'doctor'):
+                terminalui.Output.last_next = ''
+                with mock.patch.object(w4ve, 'runtime_module', return_value=runtime), \
+                        mock.patch.object(w4ve, 'load_index', return_value={'schema': 1, 'pieces': {}, 'profiles': {}}), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    w4ve.main(['--dir', directory, command])
+                arrows.append(terminalui.Output.last_next)
+            self.assertNotIn('status', arrows[1])
+            self.assertNotIn('doctor', arrows[0])
+
+
+class ArrowTests(unittest.TestCase):
+    def test_arrow_uses_the_launcher_while_the_shell_has_no_path(self):
+        # 4-nov: `run` said "w4ve status" and the same shell said "command not found".
+        with tempfile.TemporaryDirectory() as directory:
+            launcher = Path(directory) / 'w4ve'
+            launcher.write_text('#!/usr/bin/env python3\n')
+            with mock.patch.object(w4ve.shutil, 'which', return_value=None), \
+                    mock.patch.dict(os.environ, {}, clear=False), \
+                    mock.patch.object(sys, 'argv', [str(launcher)]):
+                os.environ.pop('W4VE_COMMAND', None)
+                command = w4ve.runnable_here(Path.cwd().resolve(), 'w4ve status')
+            self.assertEqual(command, f'{launcher} status')
+
+    def test_a_failed_command_never_points_at_its_own_help(self):
+        with tempfile.TemporaryDirectory() as directory:
+            make_server(directory)
+            terminalui.Output.last_next = ''
+            client = mock.Mock(connected=mock.Mock(return_value=False))
+            runtime = mock.Mock(Client=mock.Mock(return_value=client))
+            with mock.patch.object(w4ve, 'runtime_module', return_value=runtime), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                w4ve.main(['--dir', directory, 'start', 'wavechat-hub'])
+            self.assertNotIn('--help', terminalui.Output.last_next)
+            self.assertIn('w4ve run', terminalui.Output.last_next)
+
+    def test_missing_venv_is_named_and_the_arrow_fixes_and_retries(self):
+        # 4-nov: serviceprep knew; cmd_prepare said "check the declared packages".
+        with tempfile.TemporaryDirectory() as directory:
+            make_server(directory)
+            reason = ValueError('this Python cannot create environments: the system needs python3-venv. '
+                                'Install it with `sudo apt install python3-venv`')
+            terminalui.Output.last_next = ''
+            err = io.StringIO()
+            with mock.patch('serviceprep.plan', return_value={'requirements': ['fastapi'], 'extras': []}), \
+                    mock.patch('serviceprep.prepare', side_effect=reason), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                result = w4ve.main(['--dir', directory, 'prepare', 'hub', '--yes'])
+            self.assertEqual(result, 1)
+            self.assertIn('python3-venv', err.getvalue())
+            self.assertIn('sudo apt install python3-venv', terminalui.Output.last_next)
+            self.assertIn('prepare hub --yes', terminalui.Output.last_next)
+
+
+@unittest.skipUnless(os.name == 'posix', 'the guardian is posix only')
+class ReloadTests(unittest.TestCase):
+    def test_a_service_installed_after_run_is_started_by_a_reload(self):
+        # 4-nov: `w4ve start wavechat-hub` answered "no process called".
+        rt = w4ve.runtime_module()
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory)
+            guardian, _ = w4ve.runtime_pieces(server, rt)
+            self.assertNotIn('hub', guardian.watched)
+            sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']
+            (Path(directory) / 'w4ve.toml').write_text(
+                '[server]\nstart = "java -jar server.jar"\n\n[services.hub]\ncommand = '
+                + str(sleeper).replace("'", '"') + '\ncwd = "."\n')
+            try:
+                reply = guardian.handle({'cmd': 'reload'})
+                self.assertTrue(reply['ok'], reply)
+                self.assertEqual(reply['started'], ['hub'])
+                self.assertIn('hub', guardian.watched)
+                # and a second reload leaves the running one alone
+                self.assertEqual(guardian.handle({'cmd': 'reload'})['started'], [])
+                # gone from w4ve.toml: stopped and forgotten
+                (Path(directory) / 'w4ve.toml').write_text('[server]\nstart = "java -jar server.jar"\n')
+                self.assertEqual(guardian.handle({'cmd': 'reload'})['removed'], ['hub'])
+                self.assertNotIn('hub', guardian.watched)
+            finally:
+                for proc in guardian.watched.values():
+                    with contextlib.suppress(Exception):
+                        proc.stop(1)
+
+
+if __name__ == '__main__':
+    unittest.main()

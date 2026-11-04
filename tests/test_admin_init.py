@@ -16,11 +16,22 @@ class InitExperienceTests(unittest.TestCase):
             root = Path(directory)
             (root / 'w4ve.toml').write_text('[server]\ngame_dir="."\n')
             (root / 'server.properties').write_text('server-ip=192.0.2.5\nserver-port=25566\n')
-            with contextlib.redirect_stdout(io.StringIO()) as out:
+            with contextlib.redirect_stdout(io.StringIO()) as out,                     mock.patch.object(w4ve, 'in_container', return_value=False):
                 w4ve.show_connection(w4ve.Server(root))
             self.assertIn('192.0.2.5:25566', out.getvalue())
             self.assertIn('Ctrl+C', out.getvalue())
-            self.assertIn('w4ve status', out.getvalue())
+
+    def test_inside_a_container_the_private_address_is_not_offered_to_players(self):
+        # 4-nov: "Connect to 172.17.0.2:25565" is the container's own address.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\ngame_dir="."\n')
+            (root / 'server.properties').write_text('server-port=25566\n')
+            with contextlib.redirect_stdout(io.StringIO()) as out,                     mock.patch.object(w4ve, 'in_container', return_value=True),                     mock.patch.object(w4ve.socket, 'gethostbyname', return_value='172.17.0.2'):
+                w4ve.show_connection(w4ve.Server(root), foreground=False)
+            self.assertNotIn('172.17.0.2', out.getvalue())
+            self.assertIn('25566', out.getvalue())
+            self.assertIn('public address', out.getvalue())
 
     def test_eula_empty_reprompts_but_no_and_eof_cancel(self):
         with mock.patch('builtins.input', side_effect=['', 'maybe', 'yes']) as prompt, contextlib.redirect_stdout(io.StringIO()):

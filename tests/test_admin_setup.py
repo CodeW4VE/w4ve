@@ -137,7 +137,7 @@ class AutomaticSetupTests(unittest.TestCase):
         ask.assert_called_once()
         prepare.assert_called_once()
         self.assertEqual(prepare.call_args.args[0].service, 'hub')
-        self.assertIn('w4ve prepare hub --yes', out.getvalue())
+        self.assertIn('hub needs its own Python environment', out.getvalue())
 
 
 if __name__ == '__main__':

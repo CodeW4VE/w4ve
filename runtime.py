@@ -886,6 +886,9 @@ class Guardian:
         self.watched = {}
         self.timers = {}
         self.storage = {}
+        # Set by whoever built this guardian from w4ve.toml (w4ve.py), so the
+        # API can ask for that again when the file changes. Returns a reply.
+        self.reloader = None
         self.listeners = []
         self.listeners_lock = threading.Lock()
         self.echo = False           # print the console here, for `w4ve run`
@@ -1590,6 +1593,17 @@ class Guardian:
             if self.workers is not None:
                 answer["workers"] = self.workers.status()
             return answer
+        if cmd == "reload":
+            # w4ve.toml changed under a running guardian (a piece was
+            # installed or removed). Without this, a service installed after
+            # `w4ve run` did not exist until the whole guardian restarted.
+            if self.reloader is None:
+                return {"ok": False, "error": "this guardian cannot reload; restart it with `w4ve stop --guardian` and `w4ve run`"}
+            try:
+                return self.reloader()
+            except Exception as exc:
+                self.log("reload failed: %s: %s" % (type(exc).__name__, exc))
+                return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
         if proc is None:
             return {"ok": False, "error": "no process called %r" % name}
         if cmd == "start":

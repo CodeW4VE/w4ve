@@ -493,6 +493,13 @@ class Server:
         name, flush it to the disk itself, then rename: a rename is the one
         operation the filesystem promises is all or nothing.
         """
+        # When a piece started waiting for a restart: any start of Minecraft
+        # after this moment loads it, whoever asked for that start (`settle_pending`).
+        for entry in self.state.get("pieces", {}).values():
+            if entry.get("pending_restart"):
+                entry.setdefault("pending_since", time.time())
+            else:
+                entry.pop("pending_since", None)
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         if self.state_path.exists():
             shutil.copy2(self.state_path, self.state_path.with_suffix(".json.bak"))
@@ -755,7 +762,7 @@ def fetch(url, timeout=60):
         return response.read()
 
 
-def load_index(source=None, refresh=False):
+def load_index(source=None, refresh=False, optional=False):
     """The catalog, from a local path or over HTTP, cached for a few hours."""
     source = source or os.environ.get("W4VE_INDEX") or DEFAULT_INDEX
     local = Path(source).expanduser()
@@ -778,6 +785,8 @@ def load_index(source=None, refresh=False):
         if cached.exists():
             note(f"catalog unreachable ({err}), using the cached copy")
             return json.loads(cached.read_text())
+        if optional:
+            return None
         problem(f"cannot reach the catalog: {err}")
         sys.exit(2)
 
@@ -1537,12 +1546,25 @@ def runnable_here(root, command):
             command = f'cd {shlex.quote(str(root))} && {command}'
     except OSError:
         pass
-    if command.startswith('w4ve ') or ' && w4ve ' in command:
-        # The installer says where it put the command; its shell has no PATH yet.
-        installed = os.environ.get('W4VE_COMMAND')
-        if installed and shutil.which('w4ve') is None:
+    if (command.startswith('w4ve ') or ' && w4ve ' in command) and shutil.which('w4ve') is None:
+        # The shell that ran the installer has no PATH yet, and neither does a
+        # shell that typed the full path (4-nov: `run` said "w4ve status" and
+        # got "command not found"). The installer says where it put the
+        # command; otherwise the launcher we were started through is it.
+        installed = os.environ.get('W4VE_COMMAND') or launcher_path()
+        if installed:
             command = command.replace('w4ve ', shlex.quote(installed) + ' ', 1)
     return command
+
+
+def launcher_path():
+    """The `w4ve` this process was started through, when that is a real file."""
+    with contextlib.suppress(OSError, IndexError):
+        path = Path(sys.argv[0])
+        if path.name == 'w4ve' and path.is_file():
+            return str(path.absolute())
+    candidate = Path.home() / '.local' / 'bin' / 'w4ve'
+    return str(candidate) if candidate.is_file() else None
 
 
 def cmd_init(args, index):
@@ -1857,6 +1879,9 @@ def cmd_search(args, index):
         say(f"    {piece.get('summary', '')}")
     if not hits:
         say(f"nothing matches '{args.text}'")
+        Output().then('w4ve search')
+        return 0
+    Output().then('w4ve install <piece>')
     return 0
 
 
@@ -1917,8 +1942,9 @@ def cmd_install(args, index):
         if len(packages) != len(args.ids) or args.profile:
             problem("install a .w4ve package on its own, not mixed with catalog ids")
             return 2
+        cards = Output.cards
         result = install_packages(server, packages, args)
-        if not result:
+        if not result and Output.cards == cards:  # configure already closed it
             installation_card(Server(server.root), args)
         return result
     targets = list(args.ids)
@@ -1979,11 +2005,33 @@ def cmd_install(args, index):
 
 def installation_card(server, args, changed=None):
     if args.dry_run:
-        Output().card('Installation plan checked; no files changed', 'w4ve status')
+        Output().card('Installation plan checked; no files changed', journey_next(server))
         return
-    missing = next((pid for pid in server.state['pieces'] if missing_settings(server, pid)), None)
-    command = f'w4ve configure {missing}' if missing else ('w4ve run' if server.pending else 'w4ve status')
-    Output().card('Package installation reviewed' if changed is None else f'{changed} pieces installed or updated', command)
+    finish_change(server, 'Installed' if changed is None else f'{changed} pieces installed or updated')
+
+
+def finish_change(server, done):
+    """The end of every command that changed what the server runs.
+
+    A running guardian learns about it first (4-nov: a hub installed after
+    `w4ve run` did not exist for the guardian), then the one next step of the
+    way, or where the players go when nothing is left.
+    """
+    rt = runtime_module()
+    client = rt.Client(server.root) if rt is not None else None
+    if client is not None and client.connected():
+        reply = reload_guardian(server, client)
+        if reply and reply.get('started'):
+            began = time.monotonic()
+            while time.monotonic() - began < 30:
+                states = {p['name']: p for p in client.call({'cmd': 'status'}).get('processes', [])}
+                if all(states.get(n, {}).get('ready') is not None for n in reply['started']):
+                    break
+                time.sleep(1)
+    following = journey_next(server, rt=rt)
+    if following is None:
+        show_all_good(server)
+    Output().card(done, following)
 
 
 def offer_configure(server, pids, args, index):
@@ -2219,11 +2267,15 @@ def cmd_status(args, index):
     say(Out.dim(f"  {server.config_path}"))
     say()
     rt = runtime_module()
+    if getattr(args, 'wait', False):
+        wait_until_settled(server, rt)
     rows = show_status_board(server, rt=rt)
-    repair = next((row['repair'] for row in rows if row['repair']), 'w4ve doctor')
+    repair = journey_next(server, rows)
     entries = server.state["pieces"]
     if not entries:
-        say("nothing installed yet. `w4ve install <piece>` adds one, `w4ve search <text>` finds it.")
+        say()
+        say("Nothing installed yet. `w4ve search <text>` finds a piece, "
+            "`w4ve install <piece>` adds it.")
         Output().then(repair)
         return 0
     pieces = []
@@ -2251,8 +2303,104 @@ def cmd_status(args, index):
         say()
         for pid in unconfigured:
             say(Out.warn(f"`w4ve configure {pid}` before it can run"))
+    if repair is None:
+        show_all_good(server)
     Output().then(repair)
     return 0
+
+
+def wait_until_settled(server, rt, limit=300):
+    """`status --wait`: come back when nothing is starting any more."""
+    if rt is None:
+        return
+    client = rt.Client(server.root)
+    if not client.connected():
+        return
+    progress = Progress('Waiting for everything to finish starting', 1, 1)
+    began = time.monotonic()
+    try:
+        while time.monotonic() - began < limit:
+            reply = client.call({'cmd': 'status'})
+            busy = [p['name'] for p in reply.get('processes', [])
+                    if not p.get('give_up') and (p.get('state') in ('starting', 'stopping')
+                                                 or (p.get('state') == 'running' and p.get('ready') is None))]
+            if not busy:
+                break
+            progress.update(detail=f"{', '.join(busy)}, {int(time.monotonic() - began)} s")
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    progress.finish()
+
+
+def settle_pending(server, game):
+    """A piece that waited for a restart stops waiting once Minecraft started after it.
+
+    4-nov: the only thing that cleared the flag was the "restart now?" question
+    of `install`; three restarts by hand later, the board still said "waiting
+    for restart" and sent the admin to restart again.
+    """
+    if not game or game.get('state') != 'running' or not game.get('started_at'):
+        return
+    changed = False
+    for entry in server.state['pieces'].values():
+        since = entry.get('pending_since')
+        if entry.get('pending_restart') and since and game['started_at'] > since:
+            entry.pop('pending_restart', None)
+            changed = True
+    if changed:
+        with contextlib.suppress(OSError):
+            server.save_state()
+
+
+def journey_next(server, rows=None, rt=None):
+    """The one next step of the admin's way, from what the server really is.
+
+    Every arrow W4VE prints at the end of a command comes from here unless the
+    command knows better, so that following arrows always moves forward:
+    the first thing that is not ready, in the order it has to be fixed; a
+    thing that only needs time gets `status --wait`; nothing at all once
+    everything runs (an arrow back to `status` was the 4-nov circle).
+    """
+    if rows is None:
+        rows = status_board(server, rt=rt if rt is not None else runtime_module())
+    def order(row):
+        # Answers first (a service without them cannot start anyway), then
+        # what has to exist on disk, then what has to run; waiting comes last
+        # because something else may be fixed while it finishes.
+        name = row['name']
+        if row.get('kind') == 'wait':
+            return 9
+        if name.endswith(' settings'):
+            return 0
+        if name.endswith(' Python'):
+            return 1
+        if name == 'Guardian':
+            return 2
+        if name == 'Minecraft':
+            return 3
+        if name.endswith(' activation'):
+            return 4
+        return 5
+    for row in sorted((r for r in rows if not r['ok']), key=order):
+        return row['repair'] or None
+    if not server.state['pieces']:
+        return 'w4ve search'
+    return None
+
+
+def show_all_good(server):
+    """What "nothing left to do" looks like: where the players go."""
+    say()
+    say(Output().mark('ok', 'Everything is running.'))
+    if (server.config.get('server') or {}).get('start'):
+        address, port, inside = connection_address(server)
+        say(f'  Players connect to {address}:{port}' if not inside else
+            f'  Players connect to this machine\'s public address, port {port}'
+            ' (the one mapped to this container).')
+    if 'wavechat-server' in server.state['pieces']:
+        say(Out.dim('  Another server in the same chat: `w4ve community invite <name>` here, '
+                    'then `w4ve join` there.'))
 
 
 def status_board(server, *, rt=None, processes=None, guardian=None):
@@ -2265,22 +2413,36 @@ def status_board(server, *, rt=None, processes=None, guardian=None):
         guardian = bool(live and live.get('ok'))
         processes = (live or {}).get('processes', [])
     rows = []
-    def row(name, healthy, detail, repair):
-        rows.append({'name': name, 'ok': bool(healthy), 'detail': detail, 'repair': '' if healthy else repair})
+    def row(name, healthy, detail, repair, kind=None):
+        rows.append({'name': name, 'ok': bool(healthy), 'detail': detail,
+                     'repair': '' if healthy else repair, **({'kind': kind} if kind else {})})
+    def waiting(process):
+        # "starting" is not broken: it needs time, not a command. Red with a
+        # repair under it sent the 4-nov admin to start a server that was starting.
+        state = process.get('state')
+        return bool(guardian and not process.get('give_up') and (
+            state in ('starting', 'stopping') or (state == 'running' and process.get('ready') is None)))
     row('Guardian', guardian, 'running' if guardian else 'stopped', 'w4ve run')
     by_name = {p['name']: p for p in processes}
+    settle_pending(server, by_name.get('server'))
     if (server.config.get('server') or {}).get('start'):
         game = by_name.get('server', {})
         ready = game.get('state') == 'running' and game.get('ready') is True
-        row('Minecraft', ready, game.get('state', 'stopped'), 'w4ve start' if guardian else 'w4ve run')
+        if not ready and waiting(game):
+            row('Minecraft', False, game.get('state'), 'w4ve status --wait', kind='wait')
+        else:
+            row('Minecraft', ready, game.get('state', 'stopped'), 'w4ve start' if guardian else 'w4ve run')
     for pid in server.state['pieces']:
         missing = missing_settings(server, pid)
         row(pid + ' settings', not missing, 'configured' if not missing else 'missing answers', f'w4ve configure {pid}')
         if (server.state['pieces'][pid]).get('pending_restart'):
-            row(pid + ' activation', False, 'waiting for restart', 'w4ve stop && w4ve start' if guardian else 'w4ve run')
+            row(pid + ' activation', False, 'waiting for a Minecraft restart', 'w4ve restart' if guardian else 'w4ve run')
     for name, raw in (server.config.get('services') or {}).items():
         process = by_name.get(name, {})
         ready = process.get('state') == 'running' and process.get('ready') is True
+        if not ready and waiting(process):
+            row(name, False, process.get('state'), 'w4ve status --wait', kind='wait')
+            continue
         owner = owner_of(server, 'services', name)
         service, _ = with_answers(server, owner, raw)
         if raw.get('python_requires'):
@@ -3362,7 +3524,7 @@ def cmd_configure(args, index):
         paired = _configure_pairing(server, pid, entry)
         result = paired or prepare_configured_piece(Server(server.root), pid, args)
         if not result:
-            Output().card(f'{pid} settings saved', 'w4ve run')
+            finish_change(Server(server.root), f'{pid} settings saved')
         return result
 
     # An application id in the manifest means the piece can print its own
@@ -3492,13 +3654,16 @@ def prepare_configured_piece(server, pid, args):
             previous = {}
         pending.append(name)
     if pending:
+        say()
         for name in pending:
-            say(f'Prepare the hub Python environment: w4ve prepare {name} --yes')
-        if not (getattr(args, 'yes', False) or ask('Prepare these service environments now?', default=True)):
-            return 1
+            say(f'{name} needs its own Python environment: a few packages, about a minute.')
+        if not (getattr(args, 'yes', False) or ask('Prepare it now?' if len(pending) == 1
+                                                   else 'Prepare them now?', default=True)):
+            say(Out.dim('    later: ' + ', '.join(f'`w4ve prepare {n}`' for n in pending)))
+            return 0
         for name in pending:
             result = cmd_prepare(argparse.Namespace(service=name, dir=str(server.root), python=None,
-                include=[], wheelhouse=None, no_index=False, dry_run=False, yes=True), None)
+                include=[], wheelhouse=None, no_index=False, dry_run=False, yes=True, nested=True), None)
             if result:
                 return result
         server = Server(server.root)
@@ -3545,7 +3710,7 @@ def setup_next_step(server, pid, entry):
     if pid != 'wavechat-server':
         for line in entry.get('guide') or []:
             say('  ' + line)
-        Output().card(f'{pid} configured', 'w4ve run')
+        finish_change(server, f'{pid} configured')
         return
     from pairing import contained
     import sourceprep
@@ -3576,9 +3741,9 @@ def setup_next_step(server, pid, entry):
         say(f'Prepared the web-server snippet: {output}')
     if not existing:
         say(f'Next: add the WaveChat jar for Minecraft {server.mc} to {game / "mods"}; this package did not contain a compatible server jar.')
-        Output().card('Hub configuration saved; the server jar is still needed', 'w4ve doctor')
+        Output().card('Hub configuration saved; the server jar is still needed', None)
     else:
-        Output().card('WaveChat configured', 'w4ve run')
+        finish_change(server, 'WaveChat configured')
 
 
 def _configure_pairing(server, pid, entry):
@@ -3591,10 +3756,10 @@ def _configure_pairing(server, pid, entry):
         problem(f"{pid} pairing is not ready: {exc}")
         return 1
     if result["enabled"]:
-        say(f"{Out.ok('paired')}  this Minecraft instance and the local service")
-        for resource in result["resources"]:
-            say(f"  {resource['name']}: shared by the admitted players")
-        say(Out.dim("  restart the companion to load its pairing; signing secrets are never printed"))
+        # 4-nov: "paired this Minecraft instance and the local service" and
+        # "restart the companion" meant nothing to a new admin.
+        say(f"{Out.sym('ok')} The {pid} mod on this server and its service are linked; "
+            "it takes effect the next time Minecraft starts.")
     return 0
 
 
@@ -5750,42 +5915,13 @@ def runtime_pieces(server, rt):
             restart=section.get("restart_policy") or "on-failure",
             watches=rt.watches_from(server.config))
     for service in rt.services_from(server.config):
-        pid = owner_of(server, "services", service["name"])
-        service, answers = with_answers(server, pid, service)
-        environment = dict(answers)
-        environment.update(service.get("env") or {})
-        binding = (server.state["pieces"].get(pid) or {}).get("pairing") if pid else None
-        if binding and service.get("w4ve_api") == "identity":
-            from pairing import contained, declaration
-            try:
-                spec = declaration(binding)
-                environment["W4VE_PAIRING_CONFIG"] = str(contained(server.root, spec["consumer_config"]))
-            except ValueError as exc:
-                problem(f"{service['name']} pairing is invalid: {exc}")
-                continue
-        if module:
-            still = module.unresolved([service["command"], environment])
-            if still:
-                # Refusing to start beats starting with an empty token: the
-                # first failure says the word `secret`, the second says
-                # nothing anybody can read.
-                problem(f"{service['name']} is not configured: "
-                        f"{', '.join(sorted(set(still)))}")
-                note(f"  run `w4ve configure {pid}`" if pid else "")
-                continue
-        try:
-            guardian.add_service(service["name"], service["command"],
-                                 server.root / service["cwd"], service["restart"],
-                                 health=service.get("health"),
-                                 health_every=service.get("health_every", 30),
-                                 env=environment,
-                                 mcdr=service.get("mcdr", False),
-                                 w4ve_api=service.get("w4ve_api"),
-                                 w4ve_events=service.get("w4ve_events"),
-                                 stop_grace=service.get("stop_grace", rt.SERVICE_GRACE),
-                                 after=service.get("after") or ())
-        except (ValueError, OSError) as exc:
-            problem(f"{service['name']} could not be configured: {exc}")
+        why = register_service(server, rt, guardian, service, module)
+        if why:
+            problem(why)
+            pid = owner_of(server, "services", service["name"])
+            if "not configured" in why and pid:
+                note(f"  run `w4ve configure {pid}`")
+    guardian.reloader = lambda: reload_services(server.root, rt, guardian)
     for timer in rt.timers_from(server.config):
         pid = owner_of(server, "timer", timer["name"])
         timer, answers = with_answers(server, pid, timer)
@@ -5799,6 +5935,81 @@ def runtime_pieces(server, rt):
                              keep=area.get("keep"), by=area.get("by", "mtime"),
                              why=area.get("why", ""))
     return guardian, command
+
+
+def register_service(server, rt, guardian, service, module=None):
+    """Hand one `[services.x]` block to the guardian. Returns why not, or None."""
+    pid = owner_of(server, "services", service["name"])
+    service, answers = with_answers(server, pid, service)
+    environment = dict(answers)
+    environment.update(service.get("env") or {})
+    binding = (server.state["pieces"].get(pid) or {}).get("pairing") if pid else None
+    if binding and service.get("w4ve_api") == "identity":
+        from pairing import contained, declaration
+        try:
+            spec = declaration(binding)
+            environment["W4VE_PAIRING_CONFIG"] = str(contained(server.root, spec["consumer_config"]))
+        except ValueError as exc:
+            return f"{service['name']} pairing is invalid: {exc}"
+    if module:
+        still = module.unresolved([service["command"], environment])
+        if still:
+            # Refusing to start beats starting with an empty token: the
+            # first failure says the word `secret`, the second says
+            # nothing anybody can read.
+            return f"{service['name']} is not configured: {', '.join(sorted(set(still)))}"
+    try:
+        guardian.add_service(service["name"], service["command"],
+                             server.root / service["cwd"], service["restart"],
+                             health=service.get("health"),
+                             health_every=service.get("health_every", 30),
+                             env=environment,
+                             mcdr=service.get("mcdr", False),
+                             w4ve_api=service.get("w4ve_api"),
+                             w4ve_events=service.get("w4ve_events"),
+                             stop_grace=service.get("stop_grace", rt.SERVICE_GRACE),
+                             after=service.get("after") or ())
+    except (ValueError, OSError) as exc:
+        return f"{service['name']} could not be configured: {exc}"
+    return None
+
+
+def reload_services(root, rt, guardian):
+    """Inside a running guardian: make its services match w4ve.toml again.
+
+    New ones are registered and started, gone ones stopped, changed ones that
+    are not running replaced (a running one keeps going until it is restarted,
+    so a reload never takes a working chat down). Runs in the guardian process,
+    called through its API by `install`, `configure`, `prepare` and `start`.
+    """
+    server = Server(root)
+    guardian.config = server.config
+    module = settings_module()
+    wanted = {s["name"]: s for s in rt.services_from(server.config)}
+    started, skipped, removed = [], {}, []
+    for name in [n for n in guardian.watched if n != "server" and n not in wanted]:
+        proc = guardian.watched.pop(name)
+        with contextlib.suppress(Exception):
+            proc.stop()
+        removed.append(name)
+    for name, service in wanted.items():
+        current = guardian.watched.get(name)
+        if current is not None:
+            running = current.state in ("starting", "running")
+            if running or list(current.command) == list(with_answers(
+                    server, owner_of(server, "services", name), service)[0]["command"]):
+                continue
+        why = register_service(server, rt, guardian, service, module)
+        if why:
+            skipped[name] = why
+            continue
+        ok, message = guardian.watched[name].start()
+        if ok:
+            started.append(name)
+        else:
+            skipped[name] = message
+    guardian.snapshot()
+    return {"ok": True, "started": started, "skipped": skipped, "removed": removed}
 
 
 def service_execution(server, name, command, python_module=None, *, issue_tokens=True):
@@ -5913,12 +6124,22 @@ def cmd_prepare(args, index):
             return 0
         if not (args.yes or ask('prepare these packages and activate the environment after validation?', default=False)):
             return 0
-        result = serviceprep.prepare(server, args.service, **options)
-        say(f"prepared {args.service}: {result['interpreter']}")
-        say('the service was not restarted; previous environments are retained')
+        serviceprep.prepare(server, args.service, **options)
+        say(f"{Out.sym('ok')} {args.service}: its Python environment is ready")
+        if not getattr(args, 'nested', False):
+            finish_change(Server(server.root), None)
         return 0
-    except (ValueError, OSError, subprocess.SubprocessError):
-        problem('preparation failed; check the declared packages, interpreter and package source; previous service interpreter preserved')
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        # 4-nov: serviceprep knew the cause (no python3-venv) and this line
+        # swallowed it into "check the declared packages...".
+        why = str(exc) if isinstance(exc, ValueError) else f'{type(exc).__name__}: {exc}'
+        problem(f"{args.service} could not be prepared: {why}")
+        if 'python3-venv' in why:
+            # One line that fixes it and tries again, pasteable as it is.
+            Output().then(f'sudo apt install python3-venv && w4ve prepare {args.service} --yes')
+        else:
+            say(Out.dim('  Nothing was changed; the service keeps the environment it had.'))
+            Output().then(f'w4ve prepare {args.service}')
         return 1
 
 
@@ -5953,7 +6174,18 @@ def cmd_source(args, index):
         return 1
 
 
-def show_connection(server, foreground=True):
+def in_container():
+    """Docker, Podman and friends: the address this process sees is not the players'."""
+    if Path('/.dockerenv').exists() or Path('/run/.containerenv').exists():
+        return True
+    with contextlib.suppress(OSError):
+        cgroup = Path('/proc/1/cgroup').read_text(encoding='utf-8', errors='replace')
+        return any(word in cgroup for word in ('docker', 'containerd', 'kubepods', 'libpod'))
+    return False
+
+
+def connection_address(server):
+    """(address, port, inside_a_container) for the players, as well as we can know it."""
     properties = {}
     try:
         for line in (server.root / server.game_dir / 'server.properties').read_text(encoding='utf-8').splitlines():
@@ -5962,6 +6194,7 @@ def show_connection(server, foreground=True):
                 properties[key.strip()] = value.strip()
     except OSError:
         pass
+    port = properties.get('server-port') or '25565'
     address = properties.get('server-ip') or ''
     if not address:
         try:
@@ -5970,12 +6203,31 @@ def show_connection(server, foreground=True):
             address = '127.0.0.1'
     if ':' in address:
         address = '[' + address + ']'
-    port = properties.get('server-port') or '25565'
-    say(Output().mark('ok', f"Minecraft is ready. Connect to {address}:{port}"))
-    say('For a container or remote server, use the host/public address and its mapped port.')
+    return address, port, in_container()
+
+
+def show_connection(server, foreground=True):
+    address, port, inside = connection_address(server)
+    if inside:
+        # 4-nov: "Connect to 172.17.0.2:25565" is the container's own address,
+        # which nobody outside can reach. Say what is true instead.
+        say(Output().mark('ok', f"Minecraft is ready on port {port}."))
+        say("  It runs in a container: players use this machine's public address "
+            "and the port mapped to it.")
+    else:
+        say(Output().mark('ok', f"Minecraft is ready. Connect to {address}:{port}"))
+        if ipaddress_is_private(address):
+            say(Out.dim('  That address works on this network; from the internet, '
+                        'players use your public address.'))
     if foreground:
         say(Out.dim('Ctrl+C saves and stops the server.'))
-        Output().card('Minecraft is ready for players', 'w4ve status')
+
+
+def ipaddress_is_private(address):
+    import ipaddress
+    with contextlib.suppress(ValueError):
+        return ipaddress.ip_address(address.strip('[]')).is_private
+    return False
 
 
 def cmd_run(args, index):
@@ -6139,14 +6391,80 @@ def cmd_start(args, index):
         return 2
     server = need_server(args)
     client = rt.Client(server.root)
+    if not client.connected():
+        problem("W4VE is not running here yet")
+        Output().then('w4ve run')
+        return 1
     reply = client.call({"cmd": "start", "process": args.process})
+    if not reply.get("ok") and "no process called" in str(reply.get("error")):
+        # Installed after the guardian started (4-nov): it learns about it now.
+        reload_guardian(server, client, quiet=True)
+        reply = client.call({"cmd": "start", "process": args.process})
     if not reply.get("ok"):
         problem(reply.get("error") or reply.get("message"))
-        if not client.connected():
-            note("`w4ve run` starts the guardian")
         return 1
     say(f"{Out.sym('ok')} {reply['message']}")
     return 0
+
+
+def cmd_restart(args, index):
+    """Minecraft down and up again through the guardian; what waited for it loads."""
+    rt = need_runtime()
+    if rt is None:
+        return 2
+    server = need_server(args)
+    client = rt.Client(server.root)
+    if not client.connected():
+        say("W4VE is not running here, so there is nothing to restart.")
+        Output().then('w4ve run')
+        return 0
+    progress = Progress('Saving and stopping Minecraft', 1, 2)
+    stopped = client.call({"cmd": "stop", "grace": args.grace}, timeout=args.grace + 60)
+    progress.finish()
+    if not stopped.get("ok") and 'not running' not in str(stopped.get('message') or stopped.get('error')):
+        problem(stopped.get("error") or stopped.get("message"))
+        return 1
+    # w4ve.toml may have changed (a piece installed since): read it again first.
+    reload_guardian(server, client, quiet=True)
+    started = client.call({"cmd": "start"}, timeout=60)
+    if not started.get("ok"):
+        problem(started.get("error") or started.get("message"))
+        return 1
+    progress = Progress('Starting Minecraft', 2, 2)
+    began = time.monotonic()
+    while time.monotonic() - began < 300:
+        game = next((p for p in client.call({'cmd': 'status'}).get('processes', [])
+                     if p['name'] == 'server'), None)
+        if game is None or game.get('ready') is True or game.get('give_up'):
+            break
+        progress.update(detail=f'{int(time.monotonic() - began)} s')
+        time.sleep(1)
+    progress.finish()
+    fresh = Server(server.root)
+    rows = show_status_board(fresh, rt=rt)
+    following = journey_next(fresh, rows)
+    if following is None:
+        show_all_good(fresh)
+    Output().then(following)
+    return 0
+
+
+def reload_guardian(server, client, quiet=False):
+    """Tell a running guardian that w4ve.toml changed: new services start, gone ones stop."""
+    if not client.connected():
+        return None
+    reply = client.call({"cmd": "reload"}, timeout=120)
+    if not reply.get("ok"):
+        if not quiet:
+            note(f"W4VE could not load the new services yet: {reply.get('error') or reply.get('message')}")
+        return reply
+    for name in reply.get("started", []):
+        say(f"{Out.sym('ok')} {name} started")
+    for name, why in (reply.get("skipped") or {}).items():
+        say(Out.warn(f"{name} not started: {why}"))
+    for name in reply.get("removed", []):
+        say(Out.dim(f"  {name} stopped (no longer in w4ve.toml)"))
+    return reply
 
 
 def cmd_stop(args, index):
@@ -6500,7 +6818,8 @@ def build_parser():
                          help="only what is installed here")
 
     search = add("search", cmd_search, "find a piece")
-    search.add_argument("text", help="words to look for in names, summaries and tags")
+    search.add_argument("text", nargs="?", default="",
+                        help="words to look for in names, summaries and tags (nothing: every piece)")
 
     info = add("info", cmd_info, "everything known about one piece")
     info.add_argument("id", help="the piece to explain")
@@ -6609,6 +6928,8 @@ def build_parser():
     status = add("status", cmd_status, "versions, pending restarts and what is running")
     status.add_argument("--json", action="store_true",
                         help="one JSON document (schema w4ve.status/1), for scripts")
+    status.add_argument("--wait", action="store_true",
+                        help="first wait until nothing is starting any more")
     doctor = add("doctor", cmd_doctor, "find what is wrong")
     doctor.add_argument("--json", action="store_true",
                         help="one JSON document (schema w4ve.doctor/1), for scripts")
@@ -6653,6 +6974,10 @@ def build_parser():
     start = add("start", cmd_start, "start the server with the guardian already up")
     start.add_argument("process", nargs="?", default="server",
                        help="which process (default: the server)")
+
+    restart = add("restart", cmd_restart, "stop and start Minecraft, saving first; loads what waits for a restart")
+    restart.add_argument("--grace", type=int, default=90,
+                         help="seconds to wait before escalating (default: 90)")
 
     stop = add("stop", cmd_stop, "stop the server, saving first")
     stop.add_argument("process", nargs="?", default="server",
@@ -6778,9 +7103,19 @@ def _main(argv=None):
     cards, nexts = Output.cards, Output.nexts
     try:
         try:
-            index = ({"schema": 1, "pieces": {}, "profiles": {}}
-                     if not getattr(args, "needs_index", True)
-                     else load_index(args.index, args.refresh))
+            empty = {"schema": 1, "pieces": {}, "profiles": {}}
+            if not getattr(args, "needs_index", True):
+                index = empty
+            elif args.cli_command in ("init", "status", "doctor"):
+                # These work without the catalog; it only adds names and
+                # updates. A new server on a machine without internet yet
+                # used to stop here with a network traceback.
+                index = load_index(args.index, args.refresh, optional=True)
+                if index is None:
+                    note("the catalog is unreachable right now; carrying on without it")
+                    index = empty
+            else:
+                index = load_index(args.index, args.refresh)
             if index.get("schema", 1) > 1:
                 problem(f"this catalog is schema {index['schema']}, "
                         f"this w4ve only understands 1. Update it.")
@@ -6805,14 +7140,14 @@ def _main(argv=None):
         except SystemExit as exc:
             # An error that already said its fix ("-> w4ve init") is complete.
             if exc.code and not Out.machine and Output.cards == cards and Output.nexts == nexts:
-                Output(sys.stderr).card('Command stopped before completion',
-                                        f'w4ve {args.cli_command} --help', kind='bad')
+                Output(sys.stderr).card(None, journey_after_error(args), kind='bad')
             raise
         if not Out.machine and Output.cards == cards:
             if result:
                 if Output.nexts == nexts:
-                    Output(sys.stderr).card('Command needs attention',
-                                            f'w4ve {args.cli_command} --help', kind='bad')
+                    # The error above said what went wrong; `<command> --help`
+                    # never fixed one (4-nov). The way forward from here, if any.
+                    Output(sys.stderr).card(None, journey_after_error(args), kind='bad')
             else:
                 command_card(args)
         return result
@@ -6851,28 +7186,39 @@ def machine_output(args):
             or (command == 'http' and (not args.out or args.flavour == 'check' or args.dry_run)))
 
 
-def command_card(args):
-    messages = {'adopt': 'Existing files recorded', 'list': 'Catalog listed',
-                'search': 'Search completed', 'info': 'Piece details checked',
-                'profiles': 'Profiles listed', 'update': 'Update request reviewed',
-                'remove': 'Removal request reviewed', 'sync': 'Synchronization reviewed',
-                'permissions': 'Member policy reviewed', 'api': 'API request completed',
-                'dev': 'Development command completed', 'configure': 'Settings reviewed',
-                'http': 'Proxy configuration saved', 'storage': 'Storage checked',
-                'repair': 'Recovery check completed', 'pack': 'Package built',
-                'preflight': 'Preflight completed', 'migrate': 'Migration step reviewed',
-                'community': 'Community request reviewed', 'join': 'Join plan reviewed',
-                'backup': 'Backup request completed', 'plugins': 'Plugin request reviewed',
-                'prepare': 'Preparation request reviewed', 'source': 'Source request reviewed',
-                'start': 'Start request completed', 'stop': 'Stop request completed',
-                'console': 'Console detached', 'logs': 'Requested logs displayed',
-                'help': 'Command help displayed', 'self-update': 'W4VE update reviewed'}
-    command = {'stop': 'w4ve start', 'help': 'w4ve init', 'search': 'w4ve info <piece>',
-               'info': 'w4ve install <piece>', 'pack': 'w4ve install <file.w4ve>'}.get(args.cli_command, 'w4ve status')
-    done = ('Plan reviewed; no changes applied' if getattr(args, 'dry_run', False)
-            else messages.get(args.cli_command, 'Command completed'))
-    Output().card(done, command)
+def journey_after_error(args):
+    """Where to go after a command that failed and said why, or None."""
+    with contextlib.suppress(Exception):
+        server = Server.find(getattr(args, 'dir', None))
+        if server:
+            following = journey_next(server)
+            # Never the command that just failed: that is a circle with one step.
+            if following and following.split()[:2] != ['w4ve', args.cli_command]:
+                return following
+    return None
 
+
+def command_card(args):
+    # Commands that already said what happened ("✓ server started") get no
+    # second line saying it again ("Start request completed", 4-nov).
+    messages = {'adopt': 'Existing files recorded', 'update': 'Update checked',
+                'remove': 'Removed', 'sync': 'Synchronized', 'permissions': 'Member policy saved',
+                'configure': 'Settings saved', 'http': 'Web server configuration written',
+                'repair': 'Recovery check done', 'pack': 'Package built',
+                'preflight': 'Preflight done', 'migrate': 'Migration step done',
+                'backup': 'Backup done', 'self-update': 'W4VE is up to date'}
+    fixed = {'help': 'w4ve init', 'info': 'w4ve install <piece>', 'pack': 'w4ve install <file.w4ve>',
+             'stop': None, 'console': None, 'logs': None, 'search': None, 'list': None}
+    if args.cli_command in fixed:
+        command = fixed[args.cli_command]
+    else:
+        command = None
+        with contextlib.suppress(Exception):
+            server = Server.find(getattr(args, 'dir', None))
+            command = journey_next(server) if server else 'w4ve init'
+    done = ('Plan reviewed; no changes applied' if getattr(args, 'dry_run', False)
+            else messages.get(args.cli_command))
+    Output().card(done, command)
 
 if __name__ == "__main__":
     sys.exit(main())
