@@ -7474,7 +7474,11 @@ def _main(argv=None):
     if not getattr(args, "run", None):
         # Plain `w4ve` is somebody asking where to start, not a mistake:
         # inside a server that is its status board, anywhere else the way in.
-        if Server.find(args.dir):
+        found = Server.find(args.dir)
+        if found and sys.stdin.isatty() and sys.stdout.isatty() and os.name == 'posix' \
+                and not os.environ.get('W4VE_NO_CONSOLE'):
+            return console(found)
+        if found:
             return main(([f'--dir={args.dir}'] if args.dir else []) + ['status'])
         banner()
         say('No server here yet.')
@@ -7618,6 +7622,66 @@ def offer_next_step(args, nexts):
     sys.stderr.flush()
     os.environ.setdefault('W4VE_SHELL_CWD', os.getcwd())
     os.execvp('/bin/sh', ['/bin/sh', '-c', command])
+
+
+CONSOLE_HINT = ("Enter runs the next step · / lists commands · Tab completes · "
+                "/btw leaves a note · Esc or Ctrl+D leaves")
+
+
+def console(server):
+    """`w4ve` alone at a terminal: the board, then a prompt (4-nov, the admin's idea).
+
+    In the spirit of Claude Code: Enter on an empty line runs the next step
+    of the way, `/` lists the commands, Tab completes them, `/btw` writes a
+    note in this server's journal without leaving, and any command is typed
+    without `w4ve` in front. Scripts and pipes keep the plain status board.
+    """
+    root = Path(server.root)
+    main(['--dir', str(root), 'status'])
+    say()
+    say(Out.dim(CONSOLE_HINT))
+    names = sorted(COMMAND_HELP) + ['btw', 'exit']
+    env = {**os.environ, 'W4VE_NO_OFFER': '1', 'W4VE_NO_CONSOLE': '1'}
+    while True:
+        following = journey_next(Server(root))
+        shown = following or 'nothing pending'
+        try:
+            line = read_line(Out.paint('w4ve', Palette.title) + Out.dim(f' ({shown}) ') + Out.paint('› ', Palette.question),
+                             options=['/' + n for n in names]).strip()
+        except (GoBack, KeyboardInterrupt, EOFError):
+            say(Out.dim('bye'))
+            return 0
+        if not line:
+            if not following:
+                say(Out.dim('  Everything is running; nothing to do. `/` lists what you can do.'))
+                continue
+            line = following
+        if line in ('/', '/help', 'help', '?'):
+            for name in names:
+                say(f"  {Out.paint('/' + name, Palette.title):<28} {Out.dim(COMMAND_HELP.get(name, ''))}")
+            continue
+        if line in ('/exit', '/quit', 'exit', 'quit'):
+            return 0
+        command = line[1:] if line.startswith('/') else line
+        if command.startswith('btw'):
+            note_text = command[3:].strip()
+            if not note_text:
+                say(Out.dim('  /btw <anything>: a note in w4ve/notes.md with the date, for you or whoever comes next'))
+                continue
+            notes = root / 'w4ve' / 'notes.md'
+            notes.parent.mkdir(parents=True, exist_ok=True)
+            with notes.open('a', encoding='utf-8') as stream:
+                stream.write(f"- {time.strftime('%Y-%m-%d %H:%M')}  {note_text}\n")
+            say(f"{Out.sym('ok')} noted in w4ve/notes.md")
+            continue
+        if command.startswith('w4ve '):
+            command = command[5:]
+        if command.startswith(('sudo ', 'cd ')) or ' && ' in command:
+            subprocess.run(['/bin/sh', '-c', command], cwd=root, env=env)
+        else:
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), '--dir', str(root)]
+                           + shlex.split(command), cwd=root, env=env)
+        say()
 
 
 def journey_after_error(args):
