@@ -125,6 +125,17 @@ def prepare(server, name, **options):
             finally:
                 progress.finish()
 
+        # Ask the interpreter itself before trying: Debian and Ubuntu ship
+        # Python without ensurepip, and the venv error text changes between
+        # releases (4-nov: Ubuntu 26.04 slipped past the text match).
+        probe = subprocess.run([selected['python'], '-c', 'import ensurepip, venv'],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        if probe.returncode:
+            version = subprocess.run([selected['python'], '-c', 'import sys; print("%d.%d" % sys.version_info[:2])'],
+                                     stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30).stdout.strip()
+            raise ValueError('this Python cannot create environments: the system needs python3-venv. '
+                             f'Install it with `sudo apt install python3-venv` (or python{version or "3"}-venv) '
+                             'and run the same command again')
         run([selected['python'], '-m', 'venv', str(target)], 1, 'Creating the Python environment', timeout=120)
         install = [str(interpreter), '-m', 'pip', 'install', '--disable-pip-version-check']
         if selected['no_index']:
