@@ -143,6 +143,44 @@ class ArrowTests(unittest.TestCase):
                 terminalui.Output.runnable = staticmethod(lambda command: command)
             self.assertEqual(terminalui.Output.last_next, f'{launcher} run')
 
+    def test_outside_the_server_folder_the_arrow_goes_there_never_to_init(self):
+        # 4-nov: a command typed in ~ said "run w4ve init", and that made a
+        # second server in the home folder.
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as elsewhere:
+            make_server(directory)
+            with mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': elsewhere}):
+                w4ve.remember_server(Path(directory).resolve())
+                terminalui.Output.last_next = ''
+                cwd = os.getcwd()
+                os.chdir(elsewhere)
+                try:
+                    with mock.patch.object(sys, 'argv', ['w4ve', 'install', 'x.w4ve']), \
+                            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit):
+                            w4ve.need_server(argparse.Namespace(dir=None))
+                finally:
+                    os.chdir(cwd)
+            self.assertIn(f'cd {Path(directory).resolve()} && ', terminalui.Output.last_next)
+            self.assertIn('install x.w4ve', terminalui.Output.last_next)
+            self.assertNotIn('init', terminalui.Output.last_next)
+
+    def test_a_busy_port_is_said_before_starting(self):
+        import socket
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory)
+            holder = socket.socket()
+            holder.bind(('0.0.0.0', 0))
+            holder.listen(1)
+            try:
+                port = holder.getsockname()[1]
+                (Path(directory) / 'server.properties').write_text(f'server-port={port}\n')
+                with mock.patch.object(w4ve, 'runtime_module', return_value=None):
+                    self.assertIn(f'port {port} is already in use', w4ve.busy_port(server) or '')
+            finally:
+                holder.close()
+            with mock.patch.object(w4ve, 'runtime_module', return_value=None):
+                self.assertIsNone(w4ve.busy_port(server))
+
     def test_a_long_arrow_is_never_broken_over_two_lines(self):
         command = 'sudo apt update && sudo apt install python3-venv && /home/someone/.local/bin/w4ve prepare wavechat-hub --yes'
         stream = io.StringIO()

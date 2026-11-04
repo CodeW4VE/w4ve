@@ -1327,9 +1327,46 @@ def check_interrupted(server):
 def need_server(args):
     server = Server.find(getattr(args, "dir", None))
     if not server:
-        problem("no w4ve.toml here or above. Run `w4ve init` first.")
+        known = [root for root in known_servers() if (root / 'w4ve.toml').is_file()]
+        if known and not getattr(args, 'dir', None):
+            # 4-nov: a command typed in ~ said "Run `w4ve init` first", and
+            # following that made a second server in the home folder.
+            problem("there is no server in this folder")
+            say(f"  Yours is in {known[0]}" if len(known) == 1 else
+                "  Yours are in: " + ', '.join(str(k) for k in known))
+            again = shlex.join(['w4ve'] + sys.argv[1:]) if sys.argv[1:] else 'w4ve'
+            Output(sys.stderr).then(f'cd {shlex.quote(str(known[0]))} && {again}')
+        else:
+            problem("no w4ve.toml here or above. Run `w4ve init` first.")
         sys.exit(2)
     return server
+
+
+def servers_file():
+    base = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+    return base / 'w4ve' / 'servers'
+
+
+def known_servers():
+    """Folders where this user made or adopted a server, newest first."""
+    with contextlib.suppress(OSError):
+        seen = []
+        for line in reversed(servers_file().read_text(encoding='utf-8').splitlines()):
+            path = Path(line.strip())
+            if line.strip() and path not in seen:
+                seen.append(path)
+        return seen
+    return []
+
+
+def remember_server(root):
+    with contextlib.suppress(OSError):
+        path = servers_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        known = path.read_text(encoding='utf-8').splitlines() if path.exists() else []
+        if str(root) not in known:
+            with path.open('a', encoding='utf-8') as stream:
+                stream.write(str(root) + '\n')
 
 
 # ------------------------------------------------------------ first contact
@@ -1541,7 +1578,10 @@ def runnable_here(root, command):
     And a shell that ran the installer does not have w4ve on PATH yet.
     """
     try:
-        here = Path.cwd().resolve()
+        # The person's shell, not ours: after "Run it now?" this process may
+        # have been started by `cd ~/server && ...` while their shell is still
+        # in ~ (4-nov: the next pasted arrow ran in ~ and made a second server).
+        here = Path(os.environ.get('W4VE_SHELL_CWD') or Path.cwd()).resolve()
         prefix = f'cd {shlex.quote(str(root))} && '
         if here != root and root not in here.parents and not command.startswith(prefix):
             command = prefix + command
@@ -1577,7 +1617,10 @@ def cmd_init(args, index):
         mcdr_here = read_mcdr_config(root)
         game_here, _ = detect_game_dir(root, mcdr_here)
         if not mcdr_here and not detect_loader(root / game_here):
-            root = Path(ask_text('Server folder (--dir)', str(root))).expanduser().resolve()
+            # Never the home folder itself by default (4-nov: Enter made a
+            # server right in ~, next to everything else the person has).
+            suggested = Path.home() / 'server' if root == Path.home().resolve() else root
+            root = Path(ask_text('Server folder', str(suggested))).expanduser().resolve()
     path = root / "w4ve.toml"
     if path.exists() and not args.force:
         problem(f"this folder is already set up ({path.name} is here)")
@@ -1643,7 +1686,7 @@ def cmd_init(args, index):
             say('1) Minecraft 1.21.1 (recommended)')
             say('2) Minecraft 26.3')
             while True:
-                selected = ask_text('Minecraft version or number (--mc)', default='1.21.1')
+                selected = ask_text('Minecraft version or number', default='1.21.1')
                 mc = {'1': '1.21.1', '2': '26.3'}.get(selected, selected)
                 if re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,2}(?:\.[0-9]{1,2})?', mc):
                     break
@@ -1757,6 +1800,7 @@ def cmd_init(args, index):
     elif args.client:
         Output().card('Game instance configured', 'w4ve search <text>')
     else:
+        remember_server(root)
         Output().card('Server configuration saved', runnable_here(root, 'w4ve run'))
     return 0
 
@@ -2700,6 +2744,21 @@ def cmd_doctor(args, index):
         except (OSError, ValueError, KeyError, ImportError, subprocess.SubprocessError):
             problems.append('Fabric source dependency preflight failed; review `w4ve source prepare --dry-run` before restarting')
 
+    # 13. what the status board shows in red is a problem here too (4-nov:
+    # Minecraft had just died on a busy port and doctor said "nothing wrong").
+    with contextlib.suppress(Exception):
+        rt = runtime_module()
+        running = rt is not None and rt.Client(server.root).connected()
+        # A server that is off on purpose is not broken; one that should be
+        # running and is not, is.
+        for row in (status_board(server, rt=rt) if running else []):
+            if not row['ok'] and row.get('kind') != 'wait':
+                problems.append(f"{row['name']}: {row['detail']}"
+                                + (f"; `{row['repair']}`" if row['repair'] else ''))
+        port_issue = busy_port(server)
+        if port_issue:
+            problems.append(port_issue)
+
     if getattr(args, "json", False):
         # The manifesto's words for it, the same ones every surface uses.
         health = ("action_required" if problems
@@ -2719,9 +2778,12 @@ def cmd_doctor(args, index):
             f"{len(warnings)} warning{'s' if len(warnings) != 1 else ''}")
     repairs = [command for line in problems + warnings
                for command in re.findall(r'`(w4ve [^`]+)`', line)]
+    # Never back to `status` (the 4-nov circle): the first repair, or the way on.
+    following = repairs[0] if repairs else journey_next(server)
+    if following is None and not problems and not warnings:
+        show_all_good(server)
     Output().card(f'{len(problems)} problems, {len(warnings)} warnings',
-                  repairs[0] if repairs else 'w4ve status',
-                  kind='bad' if problems else 'warn' if warnings else 'ok')
+                  following, kind='bad' if problems else 'warn' if warnings else 'ok')
     return 1 if problems else 0
 
 
@@ -3390,10 +3452,17 @@ def _ask_one(declaration, current, context, server, pid, args, position=''):
     module = settings_module()
     if current is None and not declaration.secret:
         current = declaration.default
+    if declaration.name == 'discord_token' and not current:
+        # Right before the question it explains, not before an unrelated one
+        # (4-nov: it came before "Public address").
+        _print_bot_hint(server, pid, [declaration], context)
     say()
     kind = 'required' if declaration.required else 'optional, Enter skips it'
     say(Out.paint(f'{position}{declaration.title}', Palette.question) + Out.dim(f'  ({kind})'))
     say(Out.dim(declaration.data.get('prompt_help') or declaration.help))
+    if declaration.data.get('example') and declaration.type not in ('bool', 'choice'):
+        # 4-nov: "what do I put here?" for the address. An example answers it.
+        say(Out.dim(f"  e.g. {declaration.data['example']}"))
 
     if declaration.discover:
         found = _discovered(declaration, context, server, pid)
@@ -3528,10 +3597,6 @@ def cmd_configure(args, index):
             finish_change(Server(server.root), f'{pid} settings saved')
         return result
 
-    # An application id in the manifest means the piece can print its own
-    # invite link, which is the step people get wrong when they do it by hand.
-    _print_bot_hint(server, pid, declarations, values)
-
     asked = 0
     returning = any(d.required and d.name in values for d in declarations)
     ordered = sorted(declarations, key=lambda d: 0 if d.required and not d.when else 1)
@@ -3588,7 +3653,10 @@ def cmd_configure(args, index):
                 say()
                 say(Out.bold(f"{len(rest)} optional setting{'s' if len(rest) != 1 else ''} "
                              "already have defaults that work") + Out.dim(":"))
-                say(Out.dim('  ' + ', '.join(d.title for d in rest)))
+                # A few names, not all thirteen run together (4-nov).
+                names = [d.title for d in rest]
+                shown = ', '.join(names[:4]) + (f' and {len(names) - 4} more' if len(names) > 4 else '')
+                say(Out.dim('  ' + shown))
                 optional_block = ask("Go through the optional ones now?", default=False)
                 if not optional_block:
                     say(Out.dim(f"    later: w4ve configure {pid} --all"))
@@ -4082,6 +4150,28 @@ def package_module():
         return None
 
 
+def human_plan(actions):
+    """One sentence: what installing this puts on the server."""
+    parts = []
+    services = [a['name'] for a in actions if a['kind'] == 'service']
+    if services:
+        parts.append('a background service (' + ', '.join(services) + ')')
+    mods = [a for a in actions if a['kind'] not in ('service', 'watch', 'http', 'storage', 'timer', 'asset', 'client')
+            and str(a.get('dest', '')).startswith('mods/')]
+    if mods:
+        parts.append(f"{'a mod' if len(mods) == 1 else str(len(mods)) + ' mods'} in mods/ (loads at the next restart)")
+    clients = [a for a in actions if a['kind'] == 'client']
+    if clients:
+        parts.append(f"{len(clients)} versions of the player mod to download")
+    if any(a['kind'] == 'http' for a in actions):
+        parts.append('a web address for players and other servers')
+    if any(a['kind'] == 'storage' for a in actions):
+        parts.append('space for uploads')
+    if not parts:
+        return 'Installs its files.'
+    return 'Installs ' + (', '.join(parts[:-1]) + ' and ' + parts[-1] if len(parts) > 1 else parts[0]) + '.'
+
+
 def asset_plan_summary(actions):
     assets = [action for action in actions if action['kind'] == 'asset']
     folders = sorted({str(Path(action['dest']).parent) for action in assets})
@@ -4121,11 +4211,16 @@ def install_packages(server, paths, args, report=True):
             return 1
 
         already = server.installed(manifest.id)
-        summary = asset_plan_summary(actions)
-        if summary and not args.dry_run:
-            say(summary)
+        if not args.dry_run:
+            # What it is and what it puts here, in words; the technical plan
+            # is what --dry-run is for (4-nov: twenty lines of routes and
+            # timers to someone who wanted a chat).
+            if getattr(manifest, 'summary', None) or (getattr(manifest, 'data', None) or {}).get('summary'):
+                say(Out.dim('  ' + (getattr(manifest, 'summary', None) or manifest.data['summary'])))
+            say('  ' + human_plan(actions))
+            say(Out.dim('  Every file and route: add --dry-run'))
         for action in actions:
-            if action['kind'] == 'asset' and not args.dry_run:
+            if not args.dry_run:
                 continue
             if action["kind"] == "service":
                 say(f"  service   {action['name']}  "
@@ -4179,8 +4274,8 @@ def install_packages(server, paths, args, report=True):
             return 1
         changed += 1
         server.set_pin(manifest.id, manifest.version)
-        say(f"{Out.sym('ok')} {manifest.id} {manifest.version}")
-        if record.get("services"):
+        say(f"{Out.sym('ok')} {manifest.id} {manifest.version} installed")
+        if getattr(args, 'dry_run', False) and record.get("services"):
             say(Out.dim(f"    services in w4ve.toml: "
                         f"{', '.join(record['services'])}"))
             say(Out.dim("    `w4ve run` watches them like it watches the server"))
@@ -6181,6 +6276,32 @@ def cmd_source(args, index):
         return 1
 
 
+def busy_port(server):
+    """Why Minecraft cannot start here, if its port is taken by something else."""
+    rt = runtime_module()
+    if rt is not None and rt.Client(server.root).connected():
+        game = next((p for p in rt.Client(server.root).call({'cmd': 'status'}).get('processes', [])
+                     if p['name'] == 'server'), {})
+        if game.get('state') in ('running', 'starting'):
+            return None  # it is ours
+    _, port, _ = connection_address(server)
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        # Like a server binding it: a port with only closing connections
+        # (TIME_WAIT, right after a stop) is free; one with a listener is not.
+        if os.name == 'posix':
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        probe.bind(('0.0.0.0', int(port)))
+    except OSError:
+        return (f"port {port} is already in use, maybe by another server on this machine; "
+                f"change server-port in server.properties or stop the other one")
+    except ValueError:
+        return None
+    finally:
+        probe.close()
+    return None
+
+
 def in_container():
     """Docker, Podman and friends: the address this process sees is not the players'."""
     if Path('/.dockerenv').exists() or Path('/run/.containerenv').exists():
@@ -6256,6 +6377,13 @@ def cmd_run(args, index):
             note('add `start = "java -Xms4G -Xmx4G -jar fabric-server-launch.jar nogui"` '
                  "under [server]")
             return 2
+    if command and not args.no_start:
+        taken = busy_port(server)
+        if taken:
+            # Said before starting, not as "Minecraft stopped while starting"
+            # with the reason buried in a log (4-nov).
+            problem(taken)
+            return 1
     # A person at a terminal gets it back; Docker, systemd and scripts have no
     # terminal and keep the guardian in the foreground, as they always did.
     interactive = sys.stdin.isatty() and sys.stdout.isatty() and os.name == 'posix'
@@ -7228,6 +7356,7 @@ def offer_next_step(args, nexts):
         return
     sys.stdout.flush()
     sys.stderr.flush()
+    os.environ.setdefault('W4VE_SHELL_CWD', os.getcwd())
     os.execvp('/bin/sh', ['/bin/sh', '-c', command])
 
 
