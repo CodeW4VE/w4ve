@@ -46,5 +46,38 @@ class Invite(unittest.TestCase):
         self.assertIn("client_id=123", url)
 
 
+class RateLimit(unittest.TestCase):
+    """4-nov, real test: a 429 right after the token check sent the admin away."""
+
+    def busy(self, retry_after="0.01"):
+        import email.message
+        import io
+        import urllib.error
+        headers = email.message.Message()
+        headers["Retry-After"] = retry_after
+        return urllib.error.HTTPError(discover.API + "/x", 429, "Too Many Requests", headers, io.BytesIO(b"{}"))
+
+    def test_a_429_is_waited_out_and_retried(self):
+        answers = [self.busy(), self.busy(), [{"id": "1", "name": "Desamparados"}]]
+
+        def once(path, token):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with mock.patch.object(discover, "_get_once", side_effect=once), \
+                mock.patch("time.sleep") as slept:
+            self.assertEqual(discover.discord_guilds("t"), [("1", "Desamparados")])
+        self.assertEqual(slept.call_count, 2)
+
+    def test_a_429_that_never_ends_says_so(self):
+        with mock.patch.object(discover, "_get_once", side_effect=lambda p, t: (_ for _ in ()).throw(self.busy())), \
+                mock.patch("time.sleep"):
+            with self.assertRaises(discover.DiscoveryError) as caught:
+                discover.discord_guilds("t")
+        self.assertIn("slow down", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3596,6 +3596,14 @@ def _discovered(declaration, context, server, pid):
     except module.DiscoveryError as exc:
         note(f"  {exc}")
         note("  falling back to typing it by hand")
+        # What to type, said here (4-nov, real test: "the chat channel" by hand
+        # gave no clue whether it wanted a name or a number).
+        where = {'discord.guild': ('server', 'the server icon'),
+                 'discord.channel': ('channel', 'the channel'),
+                 'discord.role': ('role', 'the role in Server Settings → Roles')}.get(declaration.discover)
+        if where:
+            say(Out.dim(f"  Type its ID: in Discord turn on Settings → Advanced → Developer Mode, "
+                        f"then right click {where[1]} → Copy {where[0].title()} ID."))
         return None
 
 
@@ -6720,7 +6728,9 @@ def cmd_stop(args, index):
             problem(f"the guardian is still up after {args.grace + 60} s")
             return 1
         say(f"{Out.sym('ok')} Server and guardian stopped")
-        Output().then('w4ve run')
+        # Turned off on purpose: no arrow and no "Run it now?" to undo it.
+        say(Out.dim('  `w4ve run` starts everything again.'))
+        Output().then(None)
         return 0
     if client.connected():
         reply = client.call({"cmd": "stop", "process": args.process,
