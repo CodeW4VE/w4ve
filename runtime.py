@@ -369,7 +369,8 @@ class Watched:
             self.owned = True
             self.started_at = time.time()
             threading.Thread(target=self._read_console, daemon=True).start()
-            threading.Thread(target=self._reap, daemon=True).start()
+            self._reaper = threading.Thread(target=self._reap, daemon=True)
+            self._reaper.start()
             if self.handler is None:
                 # Nothing to read a start-up line out of. A service is running
                 # the moment it is up; whether it is READY is what the health
@@ -419,7 +420,8 @@ class Watched:
         self._become(entry.get("state") or "running",
                      "inherited from the previous guardian, console and all")
         threading.Thread(target=self._read_console, daemon=True).start()
-        threading.Thread(target=self._reap, daemon=True).start()
+        self._reaper = threading.Thread(target=self._reap, daemon=True)
+        self._reaper.start()
 
     def console_fds(self):
         """The two ends of the console, or None if we do not hold them."""
@@ -533,11 +535,13 @@ class Watched:
                 self._signal(signal.SIGTERM, "adopted process, no console, no RCON")
 
         if self._wait_for_exit(grace):
+            self._wait_for_reaper()
             return True, "%s stopped" % self.name
 
         self.guardian.log("%s: did not stop in %ds, escalating" % (self.name, grace))
         self._signal(signal.SIGTERM, "grace expired")
         if self._wait_for_exit(TERM_GRACE):
+            self._wait_for_reaper()
             return True, "%s stopped after SIGTERM" % self.name
 
         self._signal(signal.SIGKILL, "SIGTERM ignored")
@@ -559,6 +563,17 @@ class Watched:
                 os.kill(self.pid, sig)
             except OSError:
                 pass
+
+    def _wait_for_reaper(self, seconds=10):
+        """Let the thread that records the exit finish before anyone starts again.
+
+        4-nov, real test: `w4ve restart` started the new server while the old
+        one's exit was still unrecorded; the late "exit 0" was then read as a
+        crash of the new one, and the restart policy started it a second time.
+        """
+        reaper = getattr(self, '_reaper', None)
+        if reaper is not None and reaper is not threading.current_thread():
+            reaper.join(seconds)
 
     def _wait_for_exit(self, seconds):
         deadline = time.time() + seconds

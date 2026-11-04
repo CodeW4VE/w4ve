@@ -313,6 +313,30 @@ class ReloadTests(unittest.TestCase):
                         proc.stop(1)
 
 
+    def test_stop_then_start_right_away_is_never_a_crash(self):
+        # 4-nov, real test: `w4ve restart` started the new process before the
+        # old one's exit was recorded, and that exit read as a crash of the new.
+        rt = w4ve.runtime_module()
+        with tempfile.TemporaryDirectory() as directory:
+            make_server(directory)
+            guardian = rt.Guardian(Path(directory), {})
+            sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']
+            proc = guardian.add_service('svc', sleeper, Path(directory), restart='on-failure')
+            try:
+                for _ in range(3):
+                    self.assertTrue(proc.start()[0])
+                    time.sleep(0.5)
+                    proc.stop(2)
+                    self.assertEqual(proc.state, 'stopped')
+                self.assertTrue(proc.start()[0])
+                time.sleep(1.5)
+                self.assertIn(proc.state, ('running', 'starting'))
+                journal = (Path(directory) / 'w4ve/run/journal.log').read_text()
+                self.assertNotIn('crashed', journal)
+            finally:
+                with contextlib.suppress(Exception):
+                    proc.stop(1)
+
     def test_a_service_that_needs_the_api_gets_it_on_reload(self):
         # 4-nov: the hub, installed after `run`, found "W4VE identity service
         # unavailable" because the API only started with the guardian.
