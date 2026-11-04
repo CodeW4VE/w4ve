@@ -48,30 +48,53 @@ class DiscoveryError(Exception):
     """Could not go and look, and the message says why in plain words."""
 
 
-def _get(path, token):
+def _get(path, token, attempts=4):
+    """GET from Discord; a 429 is waited out as Discord says, a few times.
+
+    4-nov, real test: right after checking the token, listing the servers got
+    a 429 and the admin was told "wait a minute and run it again". Discord says
+    how long to wait (usually a second or two) in Retry-After; we wait that.
+    """
+    import time
+    for attempt in range(attempts):
+        try:
+            return _get_once(path, token)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or attempt == attempts - 1:
+                return _explain(exc, path)
+            try:
+                wait = float(exc.headers.get("Retry-After") or json.loads(exc.read() or b"{}").get("retry_after") or 1)
+            except (TypeError, ValueError):
+                wait = 1.0
+            time.sleep(min(max(wait, 0.2), 15))
+        except urllib.error.URLError as exc:
+            raise DiscoveryError("could not reach Discord: %s" % exc.reason)
+
+
+def _get_once(path, token):
     request = urllib.request.Request(
         API + path,
         headers={"Authorization": "Bot " + token, "User-Agent": UA})
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        if exc.code == 401:
-            raise DiscoveryError(
-                "Discord says that token is not valid. It is the **bot** token "
-                "from the Bot tab, not the client secret and not the "
-                "application id.")
-        if exc.code == 403:
-            raise DiscoveryError(
-                "the bot is not allowed to see that. Invite it again with the "
-                "link `w4ve configure` printed, or give it access to the "
-                "channel.")
-        if exc.code == 429:
-            raise DiscoveryError("Discord is rate limiting us: wait a minute "
-                                 "and run it again")
-        raise DiscoveryError("Discord answered %s for %s" % (exc.code, path))
-    except urllib.error.URLError as exc:
-        raise DiscoveryError("could not reach Discord: %s" % exc.reason)
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _explain(exc, path):
+    """The HTTP error as a DiscoveryError a person can act on."""
+    if exc.code == 401:
+        raise DiscoveryError(
+            "Discord says that token is not valid. It is the **bot** token "
+            "from the Bot tab, not the client secret and not the "
+            "application id.")
+    if exc.code == 403:
+        raise DiscoveryError(
+            "the bot is not allowed to see that. Invite it again with the "
+            "link `w4ve configure` printed, or give it access to the "
+            "channel.")
+    if exc.code == 429:
+        raise DiscoveryError("Discord kept asking us to slow down: wait a minute "
+                             "and run it again")
+    raise DiscoveryError("Discord answered %s for %s" % (exc.code, path))
 
 
 # ------------------------------------------------------------------ providers

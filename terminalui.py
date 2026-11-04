@@ -67,7 +67,50 @@ SPANISH = {
     '  e.g. {}': '  p. ej. {}',
     '  {} and {} more': '  {} y {} más',
     'Everything is running.': 'Todo está andando.',
-    'Players connect to {}': 'Los jugadores se conectan a {}',
+    '  Players connect to {}': '  Los jugadores se conectan a {}',
+    # 4-nov, noche: lo nuevo del camino, las teclas y el instalador
+    "  Players connect to this machine's public address, port {} (the one mapped to this container).":
+        '  Los jugadores se conectan a la dirección pública de esta máquina, puerto {} (el que apunta a este contenedor).',
+    '  Another server in the same chat: `w4ve community invite <name>` here, then `w4ve join` there.':
+        '  ¿Otro server en el mismo chat? `w4ve community invite <nombre>` aquí y `w4ve join` allá.',
+    'Minecraft is ready on port {}.': 'Minecraft está listo en el puerto {}.',
+    "  It runs in a container: players use this machine's public address and the port mapped to it.":
+        '  Corre en un contenedor: los jugadores usan la dirección pública de esta máquina y el puerto que apunta aquí.',
+    '  That address works on this network; from the internet, players use your public address.':
+        '  Esa dirección sirve en esta red; desde internet, los jugadores usan tu dirección pública.',
+    'Nothing installed yet. `w4ve search <text>` finds a piece, `w4ve install <piece>` adds it.':
+        'Todavía no hay nada instalado. `w4ve search <texto>` busca una pieza y `w4ve install <pieza>` la agrega.',
+    'there is no server in this folder': 'en esta carpeta no hay un server',
+    '  Yours is in {}': '  El tuyo está en {}',
+    '  Yours are in: {}': '  Los tuyos están en: {}',
+    'port {} is already in use, maybe by another server on this machine; change server-port in server.properties or stop the other one':
+        'el puerto {} ya está en uso, quizás por otro server en esta máquina; cambia server-port en server.properties o apaga el otro',
+    '{} could not be prepared: {}': 'no se pudo preparar {}: {}',
+    '  Nothing was changed; the service keeps the environment it had.':
+        '  No se cambió nada; el servicio sigue con el entorno que tenía.',
+    '{} needs its own Python environment: a few packages, about a minute.':
+        '{} necesita su propio entorno de Python: unos pocos paquetes, como un minuto.',
+    'Prepare it now?': '¿Lo preparo ahora?',
+    'Prepare them now?': '¿Los preparo ahora?',
+    '    nothing changed': '    no se cambió nada',
+    '{} {}: its Python environment is ready': '{} {}: su entorno de Python está listo',
+    '{} The {} mod on this server and its service are linked; it takes effect the next time Minecraft starts.':
+        '{} El mod de {} de este server y su servicio quedaron enlazados; se activa la próxima vez que arranque Minecraft.',
+    'Stopped. Nothing else was changed.': 'Me detuve aquí. No se cambió nada más.',
+    '  (back)': '  (atrás)',
+    'Enter answers · Tab completes · ↑↓ go through the options · Esc goes back':
+        'Enter responde · Tab completa · ↑↓ recorren las opciones · Esc vuelve atrás',
+    'Waiting for everything to finish starting': 'Esperando a que todo termine de arrancar',
+    'Saving and stopping Minecraft': 'Guardando y apagando Minecraft',
+    '{} {} started': '{} {} arrancó',
+    'the catalog is unreachable right now; carrying on without it':
+        'el catálogo no responde ahora; sigo sin él',
+    '  Every file and route: add --dry-run': '  Cada archivo y ruta: agrega --dry-run',
+    'waiting for a Minecraft restart': 'espera un reinicio de Minecraft',
+    'running, health check failing': 'corriendo, pero su chequeo falla',
+    'W4VE is installed; nothing else was changed. `w4ve init` starts from here.':
+        'W4VE quedó instalado; no se cambió nada más. `w4ve init` sigue desde aquí.',
+    'W4VE is not running here yet': 'W4VE todavía no está corriendo aquí',
     'Choose 1, 2 or 3; that option does not exist.': 'Elige 1, 2 o 3; esa opci\u00f3n no existe.',
     'Server folder': 'Carpeta del server',
     'Any path; it is created if it does not exist.': 'Cualquier ruta; si no existe, la creo.',
