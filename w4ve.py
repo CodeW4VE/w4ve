@@ -2495,12 +2495,43 @@ def status_board(server, *, rt=None, processes=None, guardian=None):
             interpreter = Path(command[0]) if command else Path('/missing')
             prepared = interpreter.is_file() and (interpreter.parent.parent / 'preparation.json').is_file()
             row(name + ' Python', prepared or ready, 'validated' if prepared or ready else 'needs preparation', f'w4ve prepare {name}')
-        repair = f'w4ve configure {owner}' if owner and missing_settings(server, owner) else (f'w4ve start {name}' if guardian else 'w4ve run')
-        row(name, ready, 'ready' if ready else process.get('state', 'stopped') + ' / not ready', repair)
+        if owner and missing_settings(server, owner):
+            repair = f'w4ve configure {owner}'
+        elif not guardian:
+            repair = 'w4ve run'
+        elif process.get('state') == 'running':
+            # Running and failing its health check: `start` only answers
+            # "already running" (4-nov). Its log says why.
+            repair = f'w4ve logs {name}'
+        else:
+            repair = f'w4ve start {name}'
+        detail = 'ready' if ready else ('running, health check failing' if process.get('state') == 'running'
+                                        else process.get('state', 'stopped') + ' / not ready')
+        if not ready and process.get('state') == 'running' and str(raw.get('health_url') or '').startswith('http'):
+            reason = health_reason(service.get('health_url') or raw['health_url'])
+            if reason:
+                detail += f': {reason}'
+        row(name, ready, detail, repair)
         if raw.get('diagnostic') and server.settings_of(owner).get('capture_game_chat') is True:
             healthy = diagnose_service(server, name, raw, timeout=3) == 'healthy' if ready else False
             row(name + ' chat capture', healthy, 'receiving' if healthy else 'unavailable', 'w4ve source prepare --chat')
     return rows
+
+
+def health_reason(url):
+    """What a failing health URL says about itself, if it says it in JSON."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=2) as response:
+            body = response.read(4096)
+    except urllib.error.HTTPError as exc:
+        body = exc.read(4096)
+    except (OSError, ValueError):
+        return None
+    with contextlib.suppress(ValueError, TypeError, AttributeError):
+        problems = json.loads(body).get('problems') or []
+        return '; '.join(str(p) for p in problems[:2]) or None
+    return None
 
 
 def show_status_board(server, *, rt=None, processes=None, guardian=None):
@@ -6083,6 +6114,7 @@ def reload_services(root, rt, guardian):
     module = settings_module()
     wanted = {s["name"]: s for s in rt.services_from(server.config)}
     started, skipped, removed = [], {}, []
+    needs_api_before = bool(guardian.identity_services or guardian.event_services)
     for name in [n for n in guardian.watched if n != "server" and n not in wanted]:
         proc = guardian.watched.pop(name)
         with contextlib.suppress(Exception):
@@ -6099,11 +6131,21 @@ def reload_services(root, rt, guardian):
         if why:
             skipped[name] = why
             continue
+        if (guardian.identity_services or guardian.event_services) and (
+                guardian.api is None or not needs_api_before):
+            # The local API only started with the guardian, and only if a
+            # service wanted it then: a hub installed later found "W4VE
+            # identity service unavailable" and never became ready (4-nov).
+            guardian.stop_api()
+            guardian.start_api()
+            needs_api_before = True
         ok, message = guardian.watched[name].start()
         if ok:
             started.append(name)
         else:
             skipped[name] = message
+    if (guardian.identity_services or guardian.event_services) and guardian.api is None:
+        guardian.start_api()  # a service that needs it is already running without it
     guardian.snapshot()
     return {"ok": True, "started": started, "skipped": skipped, "removed": removed}
 
