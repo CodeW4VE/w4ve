@@ -5709,7 +5709,13 @@ def cmd_join(args, index):
     say()
     say("Restart the server and its players are in the community: same chat, same /link, "
         f"and `/chat {name} off` works on the others.")
-    Output().card('Community identity saved', 'w4ve run' if complete else 'w4ve doctor')
+    # The mod loads when Minecraft starts: `restart` if it is already running
+    # (4-nov, real test: the arrow said `w4ve run`, which only answered
+    # "already watching"), `run` if not.
+    rt = runtime_module()
+    running = rt is not None and rt.Client(server.root).connected()
+    following = ('w4ve restart' if running else 'w4ve run') if complete else journey_next(server)
+    Output().card('Community identity saved', following)
     return 0
 
 
