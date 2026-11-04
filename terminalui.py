@@ -599,7 +599,14 @@ def read_line(prompt, *, default=None, options=(), paths=False, stream=None, inf
                     if len(found) == 1:
                         put(found[0])
                     elif found:
-                        put(os.path.commonprefix(found))
+                        common = os.path.commonprefix(found)
+                        if len(common) > len(text):
+                            put(common)
+                        else:
+                            # Nothing more in common: show the choices, like a shell.
+                            stream.write('
+' + Style.paint('  '.join(found), Palette.dim, stream) + '
+')
             elif c == 21:
                 buf, pos = [], 0
             elif c == 1:
