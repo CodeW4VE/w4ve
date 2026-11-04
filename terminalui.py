@@ -246,6 +246,7 @@ class Output:
     cards = 0
     nexts = 0
     last_next = ''
+    hint_shown = False
 
     def __init__(self, stream=None, width=None):
         self.stream = stream if stream is not None else sys.stdout
@@ -414,6 +415,176 @@ class Output:
                 # Under its own detail, so it reads as "this row's fix".
                 self.write(' ' * (width + 6) + Style.paint(
                     self.symbol('next') + ' ' + row['repair'], Palette.title, self.stream))
+
+
+class GoBack(Exception):
+    """Esc at a question: the person wants the previous one (or out, at the first)."""
+
+
+KEYS_HINT = 'Enter answers · Tab completes · ↑↓ go through the options · Esc goes back'
+
+
+def _complete_path(text):
+    """Tab on a folder question: complete the path like a shell would."""
+    import glob
+    expanded = os.path.expanduser(text or '')
+    matches = sorted(glob.glob(glob.escape(expanded) + '*'))
+    if not matches:
+        return text
+    common = os.path.commonprefix(matches)
+    if len(matches) == 1 and os.path.isdir(common):
+        common += os.sep
+    if text.startswith('~') and common.startswith(os.path.expanduser('~')):
+        common = '~' + common[len(os.path.expanduser('~')):]
+    return common if len(common) >= len(text) else text
+
+
+def read_line(prompt, *, default=None, options=(), paths=False, stream=None, infile=None):
+    """One answer, read key by key at a real terminal; `input()` anywhere else.
+
+    Asked for on 4-nov ("what happens with Tab, Esc, a letter and Enter, a
+    typo, going back"): with plain input() Esc and the arrows arrive as junk
+    inside the answer. Here:
+      Enter answers; Backspace, ←/→, Home/End and Ctrl+U edit;
+      Tab completes (the default, a matching option, or a path);
+      ↑/↓ go through `options`; Esc raises GoBack;
+      Ctrl+C raises KeyboardInterrupt and Ctrl+D on an empty line EOFError.
+    """
+    stream = stream or sys.stdout
+    infile = infile or sys.stdin
+    try:
+        interactive = (os.name == 'posix' and infile.isatty() and stream.isatty()
+                       and not os.environ.get('W4VE_PLAIN_INPUT'))
+    except (AttributeError, ValueError):
+        interactive = False
+    if not interactive:
+        if infile is sys.stdin:
+            return input(prompt)
+        stream.write(prompt)
+        stream.flush()
+        line = infile.readline()
+        if not line:
+            raise EOFError
+        return line.rstrip('\n')
+    import codecs
+    import select
+    import termios
+    fd = infile.fileno()
+    saved = termios.tcgetattr(fd)
+    mode = termios.tcgetattr(fd)
+    mode[0] &= ~(termios.ICRNL | termios.IXON)                      # Enter as \r, Ctrl+S/Q as keys
+    mode[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN)
+    mode[6][termios.VMIN], mode[6][termios.VTIME] = 1, 0
+    decoder = codecs.getincrementaldecoder('utf-8')('replace')
+    options = [str(o) for o in options]
+    buf, pos, pick = [], 0, -1
+
+    def draw():
+        width = shutil.get_terminal_size((80, 24)).columns
+        room = max(8, width - len(plain(prompt)) - 1)
+        start = max(0, pos - room + 1)
+        view = ''.join(buf[start:start + room])
+        stream.write('\r' + prompt + view + '\x1b[K')
+        behind = len(view) - (pos - start)
+        if behind > 0:
+            stream.write(f'\x1b[{behind}D')
+        stream.flush()
+
+    def byte(timeout=None):
+        if timeout is not None and not select.select([fd], [], [], timeout)[0]:
+            return None
+        return os.read(fd, 1)
+
+    def put(text):
+        nonlocal buf, pos
+        buf = list(text)
+        pos = len(buf)
+
+    if not Output.hint_shown:
+        Output.hint_shown = True
+        stream.write(Style.paint(KEYS_HINT, Palette.dim, stream) + '\n')
+    stream.write(prompt)
+    stream.flush()
+    try:
+        termios.tcsetattr(fd, termios.TCSADRAIN, mode)
+        while True:
+            got = byte()
+            if not got:
+                raise EOFError
+            c = got[0]
+            if c in (13, 10):
+                stream.write('\r\n')
+                return ''.join(buf)
+            if c == 3:
+                stream.write('^C\r\n')
+                raise KeyboardInterrupt
+            if c == 4:
+                if not buf:
+                    stream.write('\r\n')
+                    raise EOFError
+                if pos < len(buf):
+                    del buf[pos]
+            elif c in (127, 8):
+                if pos:
+                    del buf[pos - 1]
+                    pos -= 1
+            elif c == 9:
+                text = ''.join(buf)
+                if paths:
+                    put(_complete_path(text or (default or '')))
+                elif not text and default:
+                    put(str(default))
+                else:
+                    found = [o for o in options if o.lower().startswith(text.lower())]
+                    if len(found) == 1:
+                        put(found[0])
+                    elif found:
+                        put(os.path.commonprefix(found))
+            elif c == 21:
+                buf, pos = [], 0
+            elif c == 1:
+                pos = 0
+            elif c == 5:
+                pos = len(buf)
+            elif c == 27:
+                follow = byte(0.05)
+                if follow is None:
+                    stream.write('\r\n')
+                    raise GoBack()
+                if follow in (b'[', b'O'):
+                    seq = b''
+                    while True:
+                        more = byte(0.05)
+                        if more is None:
+                            break
+                        seq += more
+                        if 0x40 <= more[0] <= 0x7e:
+                            break
+                    key = seq[-1:] if seq else b''
+                    if key == b'D' and pos:
+                        pos -= 1
+                    elif key == b'C' and pos < len(buf):
+                        pos += 1
+                    elif key in (b'H',) or seq == b'1~':
+                        pos = 0
+                    elif key in (b'F',) or seq == b'4~':
+                        pos = len(buf)
+                    elif seq == b'3~' and pos < len(buf):
+                        del buf[pos]
+                    elif key in (b'A', b'B') and options:
+                        pick = (pick + (1 if key == b'B' else -1)) % len(options) if pick >= 0 else (
+                            0 if key == b'B' else len(options) - 1)
+                        put(options[pick])
+                # Alt+key and anything else unknown: ignored, never typed in
+            elif c >= 32:
+                text = decoder.decode(got)
+                for ch in text:
+                    if ch.isprintable():
+                        buf.insert(pos, ch)
+                        pos += 1
+            draw()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
 
 
 class Progress:

@@ -122,33 +122,76 @@ def first_steps(command, *, setup=None, server_dir=None, banner=None):
             else:
                 output('Next: w4ve init   inspect or create a server; w4ve run   start it')
             return 0
-        def answer(prompt):
+        def answer(prompt, **options):
+            if ui and hasattr(ui, 'read_line'):
+                try:
+                    return ui.read_line(prompt, infile=terminal, **options).strip()
+                except EOFError:
+                    return ''  # end of input, as before: the default
             sys.stdout.write(prompt)
             sys.stdout.flush()
             return terminal.readline().strip() if terminal else ''
-        if setup is None:
-            # Enter does what most people came for: a new server.
-            if not (view and banner):
-                dim = (lambda text: ui.Style.paint(text, ui.Palette.dim)) if ui else (lambda text: text)
-                for text, style in MENU:
-                    output(dim('  ' + text) if style == 'dim' else ('  ' + text if text else ''))
-            prompt = view.prompt('', '1') if view else 'Choose [1]: '
-            choice = answer(prompt)
-            while choice not in ('', '1', '2', '3'):
-                output(view.mark('bad', 'Choose 1, 2 or 3; that option does not exist.') if view else 'Choose 1, 2 or 3.')
-                choice = answer(prompt)
-            setup = {'': 'create', '1': 'create', '2': 'adopt'}.get(choice, 'none')
+
+        def show_menu():
+            dim = (lambda text: ui.Style.paint(text, ui.Palette.dim)) if ui else (lambda text: text)
+            for text, style in MENU:
+                output(dim('  ' + text) if style == 'dim' else ('  ' + text if text else ''))
+
         if setup == 'none':
             if view:
                 view.card('W4VE installed', 'w4ve init')
             return 0
-        folder = server_dir or answer(view.prompt('Server folder', '~/server', 'Any path; it is created if it does not exist.') if view else 'Server folder [~/server]: ') or '~/server'
-        argv = [str(command), '--dir', str(Path(folder).expanduser()), 'init']
-        if setup == 'create':
-            argv.append('--create')
-        output('Running: ' + shlex.join(argv))
-        return subprocess.run(argv, stdin=terminal or subprocess.DEVNULL,
-                              env={**os.environ, 'W4VE_BANNER_SHOWN': '1', 'W4VE_COMMAND': str(command)}).returncode
+        go_back = getattr(ui, 'GoBack', None) if ui else None
+        from_menu = setup is None
+        state = 'menu' if from_menu else 'folder'
+        shown = bool(view and banner)
+        # Menu, folder and init's first question are steps: Esc goes back one
+        # (asked for on 4-nov), Esc at the menu leaves; W4VE stays installed.
+        while True:
+            try:
+                if state == 'menu':
+                    # Enter does what most people came for: a new server.
+                    if not shown:
+                        show_menu()
+                    shown = False
+                    prompt = view.prompt('', '1') if view else 'Choose [1]: '
+                    choice = answer(prompt, default='1', options=('1', '2', '3'))
+                    while choice not in ('', '1', '2', '3'):
+                        output(view.mark('bad', 'Choose 1, 2 or 3; that option does not exist.') if view else 'Choose 1, 2 or 3.')
+                        choice = answer(prompt, default='1', options=('1', '2', '3'))
+                    setup = {'': 'create', '1': 'create', '2': 'adopt'}.get(choice, 'none')
+                    if setup == 'none':
+                        if view:
+                            view.card('W4VE installed', 'w4ve init')
+                        return 0
+                    state = 'folder'
+                folder = server_dir or answer(view.prompt('Server folder', '~/server', 'Any path; it is created if it does not exist.') if view else 'Server folder [~/server]: ',
+                                              default='~/server', paths=True) or '~/server'
+                argv = [str(command), '--dir', str(Path(folder).expanduser()), 'init']
+                if setup == 'create':
+                    argv.append('--create')
+                output('Running: ' + shlex.join(argv))
+                code = subprocess.run(argv, stdin=terminal or subprocess.DEVNULL,
+                                      env={**os.environ, 'W4VE_BANNER_SHOWN': '1', 'W4VE_COMMAND': str(command)}).returncode
+                if code == 3 and not server_dir:
+                    continue  # Esc at init's first question: back to the folder
+                return code
+            except (KeyboardInterrupt, EOFError):
+                output('')
+                output('W4VE is installed; nothing else was changed. `w4ve init` starts from here.')
+                return 130
+            except Exception as exc:
+                if go_back is None or not isinstance(exc, go_back):
+                    raise
+                if state == 'folder' and from_menu and not server_dir:
+                    state = 'menu'
+                    continue
+                output('W4VE is installed; nothing else was changed. `w4ve init` starts from here.')
+                return 0
+            except (KeyboardInterrupt, EOFError):
+                output('')
+                output('W4VE is installed; nothing else was changed. `w4ve init` starts from here.')
+                return 130
     finally:
         if terminal is not None and terminal is not sys.stdin:
             terminal.close()
