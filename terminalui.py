@@ -64,6 +64,8 @@ SPANISH = {
     'New terminals find `w4ve` by themselves. To use it in this one too:':
         'Las terminales nuevas ya encuentran `w4ve`. Para usarlo tambi\u00e9n en esta:',
     'Run it now?': '¿Lo corro ahora?',
+    '  e.g. {}': '  p. ej. {}',
+    '  {} and {} more': '  {} y {} más',
     'Everything is running.': 'Todo está andando.',
     'Players connect to {}': 'Los jugadores se conectan a {}',
     'Choose 1, 2 or 3; that option does not exist.': 'Elige 1, 2 o 3; esa opci\u00f3n no existe.',
@@ -100,7 +102,7 @@ SPANISH = {
     '  no Minecraft server here yet': '  todav\u00eda no hay un server de Minecraft aqu\u00ed',
     'Make a new Fabric server here?': '\u00bfCreo un server Fabric nuevo aqu\u00ed?',
     '1) Minecraft 1.21.1 (recommended)': '1) Minecraft 1.21.1 (recomendado)',
-    'Minecraft version or number (--mc)': 'Versi\u00f3n de Minecraft o n\u00famero (--mc)',
+    'Minecraft version or number': 'Versi\u00f3n de Minecraft o n\u00famero',
     'choose 1, 2, or write a version such as 1.21.1': 'elige 1, 2 o escribe una versi\u00f3n como 1.21.1',
     'Plan': 'Plan',
     '  write w4ve.toml: Minecraft {}, game in {}': '  escribir w4ve.toml: Minecraft {}, juego en {}',
@@ -344,8 +346,11 @@ class Output:
             self.write(Style.paint(title, Palette.question, self.stream))
         if help_text:
             self.write(Style.paint(help_text, Palette.dim, self.stream))
-        shown = tr('empty') if default is None or default == '' else tr(str(default))
-        return Style.paint(f'[{shown}] {self.symbol("step")} ', Palette.question, self.stream)
+        if default is None or default == '':
+            # "[empty]" read as "you can leave it empty" on a required question
+            # that then refused the empty answer twice (4-nov). No default, no brackets.
+            return Style.paint(f'{self.symbol("step")} ', Palette.question, self.stream)
+        return Style.paint(f'[{tr(str(default))}] {self.symbol("step")} ', Palette.question, self.stream)
 
     def banner(self, version, beside=()):
         """The wave, and optionally text next to it (the installer's menu).
