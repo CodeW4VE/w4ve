@@ -95,3 +95,23 @@ class MissingVenvTests(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 serviceprep.prepare(self.server, 'chat', wheelhouse=str(self.wheels), no_index=True)
         self.assertIn('sudo apt install python3-venv', str(caught.exception))
+
+    def test_missing_ensurepip_is_found_before_venv_whatever_its_message(self):
+        # 4-nov, Ubuntu 26.04: venv failed with a text the match did not know.
+        real = subprocess.run
+        calls = []
+
+        def without_ensurepip(command, *args, **kwargs):
+            calls.append(command)
+            if command[1:3] == ['-c', 'import ensurepip, venv']:
+                return subprocess.CompletedProcess(command, 1, '', "ModuleNotFoundError: No module named 'ensurepip'")
+            if command[1:3] == ['-m', 'venv']:
+                return subprocess.CompletedProcess(command, 1, '', 'some new wording nobody matched')
+            return real(command, *args, **kwargs)
+
+        from unittest import mock
+        with mock.patch.object(serviceprep.subprocess, 'run', without_ensurepip),                 redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            with self.assertRaises(ValueError) as caught:
+                serviceprep.prepare(self.server, 'chat', wheelhouse=str(self.wheels), no_index=True)
+        self.assertIn('python3-venv', str(caught.exception))
+        self.assertFalse(any(c[1:3] == ['-m', 'venv'] for c in calls), 'venv should not even be tried')

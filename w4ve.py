@@ -1542,8 +1542,9 @@ def runnable_here(root, command):
     """
     try:
         here = Path.cwd().resolve()
-        if here != root and root not in here.parents:
-            command = f'cd {shlex.quote(str(root))} && {command}'
+        prefix = f'cd {shlex.quote(str(root))} && '
+        if here != root and root not in here.parents and not command.startswith(prefix):
+            command = prefix + command
     except OSError:
         pass
     if (command.startswith('w4ve ') or ' && w4ve ' in command) and shutil.which('w4ve') is None:
@@ -6122,7 +6123,11 @@ def cmd_prepare(args, index):
         if args.dry_run:
             say('dry run; no environment, settings, packages or credentials changed')
             return 0
-        if not (args.yes or ask('prepare these packages and activate the environment after validation?', default=False)):
+        # Asked for by name, so Enter means yes (4-nov: Enter said no, nothing
+        # happened, and the arrow sent the admin back here).
+        if not (args.yes or ask('Prepare it now?', default=True)):
+            say(Out.dim('    nothing changed'))
+            Output().then(None)
             return 0
         serviceprep.prepare(server, args.service, **options)
         say(f"{Out.sym('ok')} {args.service}: its Python environment is ready")
