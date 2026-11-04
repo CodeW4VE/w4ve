@@ -106,6 +106,38 @@ class JourneyTests(unittest.TestCase):
             self.assertNotIn('doctor', arrows[0])
 
 
+class CommunityTests(unittest.TestCase):
+    def test_a_1_21_build_is_offered_to_1_21_1(self):
+        # 4-nov, real test: init recommends 1.21.1, the hub has builds for
+        # 1.21/1.21.4/1.21.10, and join found nothing for the second server.
+        import json as _json
+        entry = {"version": "5.0.0", "sha256": "a" * 64, "url": "https://hub.test/dl/wavechat-5.0.0+1.21.jar"}
+        manifest = {"1.21": entry, "1.21.4": dict(entry, url="https://hub.test/dl/x-1.21.4.jar"),
+                    "1.21.10": dict(entry, url="https://hub.test/dl/x-1.21.10.jar")}
+        server = mock.Mock(mc="1.21.1")
+        with mock.patch.object(w4ve, "fetch", return_value=_json.dumps(manifest).encode()):
+            found, why = w4ve._companion_for(server, "https://hub.test/dl/latest.json")
+        self.assertIsNone(why)
+        self.assertTrue(found[0].endswith("+1.21.jar"))
+        server.mc = "1.20.4"
+        with mock.patch.object(w4ve, "fetch", return_value=_json.dumps(manifest).encode()):
+            found, why = w4ve._companion_for(server, "https://hub.test/dl/latest.json")
+        self.assertIsNone(found)
+
+    def test_a_community_server_without_the_mod_is_not_green(self):
+        with tempfile.TemporaryDirectory() as directory:
+            server = make_server(directory)
+            identity = Path(directory) / w4ve.IDENTITY_FILE
+            identity.parent.mkdir(parents=True, exist_ok=True)
+            identity.write_text('{"public_url": "https://hub.test"}')
+            if os.name == 'posix':
+                identity.chmod(0o600)
+            game = {'name': 'server', 'state': 'running', 'ready': True, 'started_at': time.time()}
+            rows = w4ve.status_board(server, processes=[game], guardian=True)
+            community = [r for r in rows if r['name'] == 'Community']
+            self.assertTrue(community and not community[0]['ok'], rows)
+
+
 class ArrowTests(unittest.TestCase):
     def test_arrow_uses_the_launcher_while_the_shell_has_no_path(self):
         # 4-nov: `run` said "w4ve status" and the same shell said "command not found".

@@ -2536,6 +2536,13 @@ def status_board(server, *, rt=None, processes=None, guardian=None):
         if raw.get('diagnostic') and server.settings_of(owner).get('capture_game_chat') is True:
             healthy = diagnose_service(server, name, raw, timeout=3) == 'healthy' if ready else False
             row(name + ' chat capture', healthy, 'receiving' if healthy else 'unavailable', 'w4ve source prepare --chat')
+    # A server in a community without the WaveChat mod said "green" while its
+    # chat reached nobody (4-nov, real test). What stops the community counts.
+    with contextlib.suppress(Exception):
+        problems, _ = community_health(server, probe=lambda hub: True)
+        for problem_text in problems:
+            fix = re.findall(r'`(w4ve [^`]+)`', problem_text)
+            row('Community', False, problem_text.split(';')[0], fix[0] if fix else '')
     return rows
 
 
@@ -2828,7 +2835,9 @@ def cmd_doctor(args, index):
         say()
         say(f"{len(problems)} problem{'s' if len(problems) != 1 else ''}, "
             f"{len(warnings)} warning{'s' if len(warnings) != 1 else ''}")
-    repairs = [command for line in problems + warnings
+    # A problem's fix first; a warning's only when there is no problem
+    # (4-nov: a missing mod got `w4ve adopt`, the fix of a side warning).
+    repairs = [command for line in (problems or warnings)
                for command in re.findall(r'`(w4ve [^`]+)`', line)]
     # Never back to `status` (the 4-nov circle): the first repair, or the way on.
     following = repairs[0] if repairs else journey_next(server)
@@ -5548,6 +5557,15 @@ def _companion_for(server, manifest_url):
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         return None, f"could not read {manifest_url}: {exc}"
     release = manifest.get(server.mc) if isinstance(manifest, dict) else None
+    if not isinstance(release, dict) and isinstance(manifest, dict):
+        # No build for exactly this version: the nearest one of the same line
+        # below it (1.21 for 1.21.1), checked against the jar's own range once
+        # it is here, never assumed.
+        family = ".".join(str(server.mc).split(".")[:2])
+        nearby = sorted((k for k in manifest if isinstance(manifest.get(k), dict)
+                         and (k == family or k.startswith(family + "."))
+                         and vtuple(k) <= vtuple(server.mc)), key=vtuple, reverse=True)
+        release = manifest[nearby[0]] if nearby else None
     if not isinstance(release, dict):
         offered = ", ".join(sorted(manifest)) if isinstance(manifest, dict) else "nothing"
         return None, f"the hub has no WaveChat for Minecraft {server.mc} (it has {offered})"
@@ -5668,6 +5686,12 @@ def cmd_join(args, index):
             got, error = download(url, destination, {"sha256": digest}, quiet=True)
             if got is None:
                 problem(f"WaveChat {version} did not arrive: {error}")
+                complete = False
+            elif mod_declares_mc((read_file_meta(destination) or {}).get("mc"), server.mc) is False:
+                with contextlib.suppress(OSError):
+                    destination.unlink()
+                problem(f"the hub's WaveChat says it is not for Minecraft {server.mc}; "
+                        "nothing was put in mods/")
                 complete = False
             else:
                 say(f"{Out.ok('added')}  WaveChat {version} to mods/ (sha256 checked)")
