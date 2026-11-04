@@ -64,6 +64,12 @@ SPANISH = {
     'New terminals find `w4ve` by themselves. To use it in this one too:':
         'Las terminales nuevas ya encuentran `w4ve`. Para usarlo tambi\u00e9n en esta:',
     'Run it now?': '¿Lo corro ahora?',
+    'Enter runs the next step · / lists commands · Tab completes · /btw leaves a note · Esc or Ctrl+D leaves':
+        'Enter corre el siguiente paso · / lista los comandos · Tab completa · /btw deja una nota · Esc o Ctrl+D sale',
+    'bye': 'chao',
+    '{} noted in w4ve/notes.md': '{} anotado en w4ve/notes.md',
+    '  Everything is running; nothing to do. `/` lists what you can do.':
+        '  Todo está andando; no hay nada pendiente. `/` muestra lo que puedes hacer.',
     'required': 'obligatoria',
     'optional, Enter skips it': 'opcional, Enter la salta',
     'Getting the Discord token (two minutes, once)': 'Cómo sacar el token de Discord (dos minutos, una vez)',
