@@ -1615,7 +1615,7 @@ class Guardian:
             if self.reloader is None:
                 return {"ok": False, "error": "this guardian cannot reload; restart it with `w4ve stop --guardian` and `w4ve run`"}
             try:
-                return self.reloader()
+                return self.reloader(request.get("restart") or [])
             except Exception as exc:
                 self.log("reload failed: %s: %s" % (type(exc).__name__, exc))
                 return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
