@@ -116,7 +116,7 @@ class PairingTests(unittest.TestCase):
         issuer = json.loads((self.root / "server/config/wavechat/w4ve-identity.json").read_text())
         self.assertNotIn(issuer["secret"], out.getvalue() + err.getvalue())
         self.assertNotIn(issuer["secret"], (self.root / "w4ve.toml").read_text())
-        self.assertIn("paired", out.getvalue())
+        self.assertIn("are linked", out.getvalue())
 
     def test_cli_set_with_a_setting_still_missing_says_so_and_does_not_pair(self):
         # Found with a real Discord bot: a token made one more setting

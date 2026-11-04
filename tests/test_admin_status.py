@@ -19,10 +19,18 @@ class StatusBoardTests(unittest.TestCase):
             self.assertTrue(all(not row['ok'] and row['repair'] == 'w4ve run' for row in rows))
             processes = [{'name': 'server', 'state': 'running', 'ready': True}]
             self.assertTrue(all(row['ok'] and not row['repair'] for row in w4ve.status_board(server, processes=processes, guardian=True)))
+            # Still loading is not broken: it waits, it is not red (4-nov).
             processes[0]['ready'] = None
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 w4ve.show_status_board(server, processes=processes, guardian=True)
             self.assertIn('\u2713 Guardian', out.getvalue())
+            self.assertIn('\u2026 Minecraft', out.getvalue())
+            self.assertIn('w4ve status --wait', out.getvalue())
+            self.assertNotIn('\u2717', out.getvalue())
+            # Stopped with the guardian up is broken, and `start` fixes it.
+            processes[0].update(state='stopped', ready=False)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                w4ve.show_status_board(server, processes=processes, guardian=True)
             self.assertIn('\u2717 Minecraft', out.getvalue())
             self.assertIn('w4ve start', out.getvalue())
 
