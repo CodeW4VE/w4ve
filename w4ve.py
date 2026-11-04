@@ -1812,8 +1812,8 @@ def cmd_init(args, index):
 
     if getattr(args, "quiet_next", False):
         return 0
-    say()
     if mcdr:
+        say()
         say("MCDR is still the one that starts this server. When you want W4VE to:")
         say(f"  {Out.bold('w4ve migrate mcdr plan')}  every step, and the way back")
         say(Out.dim("  nothing of MCDR is moved; going back is starting MCDR again"))
@@ -2327,9 +2327,10 @@ def cmd_status(args, index):
     if getattr(args, "json", False):
         return status_json(server, index)
     config = server.config.get("server", {})
-    say(f"{Out.bold(server.root.name)}  "
-        f"{config.get('kind', 'server')}  Minecraft {server.mc or '?'}  "
-        f"Java {server.java or '?'}")
+    # "server  server" read like an error (4-nov): the kind only when it is not a server.
+    kind = config.get('kind', 'server')
+    say(f"{Out.bold(server.root.name)}  Minecraft {server.mc or '?'}  Java {server.java or '?'}"
+        + (f"  ({kind})" if kind != 'server' else ''))
     say(Out.dim(f"  {server.config_path}"))
     say()
     rt = runtime_module()
