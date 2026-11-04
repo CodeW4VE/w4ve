@@ -170,6 +170,7 @@ class ArrowTests(unittest.TestCase):
             self.assertEqual(result, 1)
             self.assertIn('python3-venv', err.getvalue())
             self.assertIn('sudo apt install python3-venv', terminalui.Output.last_next)
+            self.assertIn('sudo apt update && ', terminalui.Output.last_next)
             self.assertIn('prepare hub --yes', terminalui.Output.last_next)
 
 
