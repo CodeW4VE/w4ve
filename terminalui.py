@@ -67,6 +67,8 @@ SPANISH = {
     'Enter runs the next step · / lists commands · Tab completes · /btw leaves a note · Esc or Ctrl+D leaves':
         'Enter corre el siguiente paso · / lista los comandos · Tab completa · /btw deja una nota · Esc o Ctrl+D sale',
     'bye': 'chao',
+    'Notes': 'Notas',
+    '  (/btw in the console adds one)': '  (/btw en la consola agrega una)',
     '{} noted in w4ve/notes.md': '{} anotado en w4ve/notes.md',
     '  Everything is running; nothing to do. `/` lists what you can do.':
         '  Todo está andando; no hay nada pendiente. `/` muestra lo que puedes hacer.',

@@ -2347,6 +2347,9 @@ def cmd_status(args, index):
         + (f"  ({kind})" if kind != 'server' else ''))
     say(Out.dim(f"  {server.config_path}"))
     say()
+    show_notes(server.root)
+    if recent_notes(server.root):
+        say()
     rt = runtime_module()
     if getattr(args, 'wait', False):
         wait_until_settled(server, rt)
@@ -5261,7 +5264,7 @@ def config_paths(server):
 
     for name in ("w4ve.toml", "config.yml", "permission.yml"):
         take(root / name)
-    for name in ("state.json", "secrets.json", "api-tokens.json", "migration.json"):
+    for name in ("state.json", "secrets.json", "api-tokens.json", "migration.json", "notes.md"):
         take(root / "w4ve" / name)
     take_tree(root / "w4ve" / "identity")
     take_tree(root / "config")
@@ -6789,6 +6792,14 @@ def cmd_start(args, index):
     return 0
 
 
+def cmd_btw(args, index):
+    server = need_server(args)
+    add_note(server.root, " ".join(args.text))
+    say(f"{Out.sym('ok')} noted in w4ve/notes.md")
+    Output().then(None)
+    return 0
+
+
 def cmd_restart(args, index):
     """Minecraft down and up again through the guardian; what waited for it loads."""
     rt = need_runtime()
@@ -7314,6 +7325,8 @@ def build_parser():
     status = add("status", cmd_status, "versions, pending restarts and what is running")
     status.add_argument("--json", action="store_true",
                         help="one JSON document (schema w4ve.status/1), for scripts")
+    btw = add("btw", cmd_btw, "write a dated note in this server's logbook (status shows the latest)")
+    btw.add_argument("text", nargs="+", help="the note")
     status.add_argument("--wait", action="store_true",
                         help="first wait until nothing is starting any more")
     doctor = add("doctor", cmd_doctor, "find what is wrong")
@@ -7440,7 +7453,7 @@ def build_parser():
     for name in ("run", "start", "stop", "console", "logs", "pack", "repair",
                  "plugins", "configure", "http", "storage", "dev", "api", "exec-service",
                  "prepare", "source", "permissions", "self-update", "help", "migrate",
-                 "backup", "community", "join"):
+                 "backup", "community", "join", "btw", "restart"):
         subparsers.choices[name].set_defaults(needs_index=False)
 
     # --help lists them in the order somebody meets them, not the order the
@@ -7628,6 +7641,35 @@ CONSOLE_HINT = ("Enter runs the next step · / lists commands · Tab completes �
                 "/btw leaves a note · Esc or Ctrl+D leaves")
 
 
+def add_note(root, text):
+    """One dated line in this server's logbook, with who wrote it."""
+    import getpass
+    notes = Path(root) / 'w4ve' / 'notes.md'
+    notes.parent.mkdir(parents=True, exist_ok=True)
+    who = '?'
+    with contextlib.suppress(Exception):
+        who = getpass.getuser()
+    with notes.open('a', encoding='utf-8') as stream:
+        stream.write(f"- {time.strftime('%Y-%m-%d %H:%M')}  {who}: {' '.join(text.split())}\n")
+
+
+def recent_notes(root, count=3):
+    """The last notes of the logbook, newest first, as written."""
+    with contextlib.suppress(OSError):
+        lines = [l[2:].strip() for l in (Path(root) / 'w4ve' / 'notes.md').read_text(encoding='utf-8').splitlines()
+                 if l.startswith('- ')]
+        return list(reversed(lines[-count:]))
+    return []
+
+
+def show_notes(root):
+    notes = recent_notes(root)
+    if notes:
+        say(Out.bold('Notes') + Out.dim('  (/btw in the console adds one)'))
+        for line in notes:
+            say(Out.dim('  ' + line))
+
+
 def console(server):
     """`w4ve` alone at a terminal: the board, then a prompt (4-nov, the admin's idea).
 
@@ -7642,7 +7684,7 @@ def console(server):
     main(['--dir', str(root), 'status'])
     say()
     say(Out.dim(CONSOLE_HINT))
-    names = sorted(COMMAND_HELP) + ['btw', 'exit']
+    names = sorted(set(COMMAND_HELP) | {'btw', 'exit'})
     env = {**os.environ, 'W4VE_NO_OFFER': '1', 'W4VE_NO_CONSOLE': '1'}
     while True:
         following = journey_next(Server(root))
@@ -7670,10 +7712,7 @@ def console(server):
             if not note_text:
                 say(Out.dim('  /btw <anything>: a note in w4ve/notes.md with the date, for you or whoever comes next'))
                 continue
-            notes = root / 'w4ve' / 'notes.md'
-            notes.parent.mkdir(parents=True, exist_ok=True)
-            with notes.open('a', encoding='utf-8') as stream:
-                stream.write(f"- {time.strftime('%Y-%m-%d %H:%M')}  {note_text}\n")
+            add_note(root, note_text)
             say(f"{Out.sym('ok')} noted in w4ve/notes.md")
             continue
         if command.startswith('w4ve '):
