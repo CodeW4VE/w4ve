@@ -144,6 +144,25 @@ class CommunityTests(unittest.TestCase):
             self.assertTrue(community and not community[0]['ok'], rows)
 
 
+class LogbookTests(unittest.TestCase):
+    def test_btw_notes_are_shown_by_status_and_kept_in_backups(self):
+        # 4-nov: /btw wrote a file nobody ever opened.
+        with tempfile.TemporaryDirectory() as directory:
+            make_server(directory)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(w4ve.main(['--dir', directory, 'btw', 'reinicie', 'por', 'lag']), 0)
+            notes = (Path(directory) / 'w4ve' / 'notes.md').read_text(encoding='utf-8')
+            self.assertRegex(notes, r"- \d{4}-\d\d-\d\d \d\d:\d\d  \S+: reinicie por lag")
+            client = mock.Mock(connected=mock.Mock(return_value=False))
+            with mock.patch.object(w4ve, 'runtime_module', return_value=mock.Mock(Client=mock.Mock(return_value=client))), \
+                    mock.patch.object(w4ve, 'load_index', return_value={'schema': 1, 'pieces': {}, 'profiles': {}}), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                w4ve.main(['--dir', directory, 'status'])
+            self.assertIn('reinicie por lag', out.getvalue())
+            kept = [str(p).replace('\\', '/') for p in w4ve.config_paths(w4ve.Server(directory))]
+            self.assertTrue(any(p.endswith('w4ve/notes.md') for p in kept), kept)
+
+
 class PieceWordsTests(unittest.TestCase):
     def test_a_piece_brings_its_own_spanish(self):
         # 4-nov: WaveChat's questions stayed in English with the CLI in Spanish.
