@@ -6378,10 +6378,14 @@ def run_in_background(server, rt, args, wait=300):
             progress.update(100)
             progress.finish()
             show_connection(server, foreground=False)
-    show_status_board(Server(server.root), rt=rt)
+    fresh = Server(server.root)
+    rows = show_status_board(fresh, rt=rt)
     say(Out.dim(f'`w4ve console` opens the console; `w4ve stop --guardian` turns everything off. '
                 f'Guardian output: {shown}'))
-    Output().then('w4ve status')
+    following = journey_next(fresh, rows)
+    if following is None:
+        show_all_good(fresh)
+    Output().then(following)
     return 0
 
 
@@ -7101,6 +7105,15 @@ def _main(argv=None):
     previous_machine = Out.machine
     Out.machine = machine_output(args)
     cards, nexts = Output.cards, Output.nexts
+    previous_runnable = Output.runnable
+    # Every arrow printed from here on is pasteable where the person stands.
+    with contextlib.suppress(Exception):
+        found = Server.find(getattr(args, 'dir', None))
+        root = Path(found.root) if found else (Path(args.dir).expanduser().resolve()
+                                               if getattr(args, 'dir', None) else None)
+        Output.runnable = staticmethod(
+            (lambda command: runnable_here(root, command)) if root else
+            (lambda command: runnable_here(Path.cwd().resolve(), command)))
     try:
         try:
             empty = {"schema": 1, "pieces": {}, "profiles": {}}
@@ -7153,6 +7166,7 @@ def _main(argv=None):
         return result
     finally:
         Out.machine = previous_machine
+        Output.runnable = previous_runnable
 
 
 def save_error_log(args, exc):
