@@ -604,9 +604,7 @@ def read_line(prompt, *, default=None, options=(), paths=False, stream=None, inf
                             put(common)
                         else:
                             # Nothing more in common: show the choices, like a shell.
-                            stream.write('
-' + Style.paint('  '.join(found), Palette.dim, stream) + '
-')
+                            stream.write('\r\n' + Style.paint('  '.join(found), Palette.dim, stream) + '\r\n')
             elif c == 21:
                 buf, pos = [], 0
             elif c == 1:
