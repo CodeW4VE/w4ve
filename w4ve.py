@@ -7637,6 +7637,8 @@ def console(server):
     without `w4ve` in front. Scripts and pipes keep the plain status board.
     """
     root = Path(server.root)
+    # Inside the console Enter already runs the next step: no "Run it now?".
+    os.environ['W4VE_NO_OFFER'] = '1'
     main(['--dir', str(root), 'status'])
     say()
     say(Out.dim(CONSOLE_HINT))
