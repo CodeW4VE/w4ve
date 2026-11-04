@@ -7170,6 +7170,7 @@ def _main(argv=None):
                     Output(sys.stderr).card(None, journey_after_error(args), kind='bad')
             else:
                 command_card(args)
+        offer_next_step(args, nexts)
         return result
     finally:
         Out.machine = previous_machine
@@ -7205,6 +7206,29 @@ def machine_output(args):
             or (command == 'api' and args.action == 'get')
             or (command == 'source' and args.action == 'status')
             or (command == 'http' and (not args.out or args.flavour == 'check' or args.dry_run)))
+
+
+NOT_OFFERED = ('console', 'logs', 'help')
+
+
+def offer_next_step(args, nexts):
+    """"Run it now?" under the arrow, so the way forward is Enter, not copy and paste.
+
+    Asked on 4-nov ("next step with Tab"): a program cannot type into the
+    shell's prompt, but it can offer to run the step itself. Only at a real
+    terminal, never for scripts, JSON, Docker or a step with <placeholders>.
+    """
+    command = Output.last_next
+    if (Out.machine or Output.nexts == nexts or not command or '<' in command
+            or os.name != 'posix' or args.cli_command in NOT_OFFERED
+            or os.environ.get('W4VE_NO_OFFER') or getattr(args, 'yes', False)
+            or not (sys.stdin.isatty() and sys.stdout.isatty())):
+        return
+    if not ask('Run it now?', default=True):
+        return
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execvp('/bin/sh', ['/bin/sh', '-c', command])
 
 
 def journey_after_error(args):

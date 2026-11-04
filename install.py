@@ -84,11 +84,22 @@ def setup_path(command):
         if line not in text.splitlines():
             with profile.open('a', encoding='utf-8') as stream:
                 stream.write('\n# W4VE\n' + line + '\n')
-    output('PATH saved for future shells. For this shell, run: ' + line)
-    output('Available immediately by its full path: ' + shlex.quote(str(command)))
+    # Two short lines instead of one that ran off the edge (4-nov). The steps
+    # below already use the full path while this shell has no PATH.
+    output('New terminals find `w4ve` by themselves. To use it in this one too:')
+    output('  ' + line)
 
 
-def first_steps(command, *, setup=None, server_dir=None):
+MENU = (('What do you want to do?', None), ('', None),
+        ('1) Create a new server', None),
+        ('   A Fabric server ready to play. I ask for the version and the folder.', 'dim'),
+        ('2) Use a server I already have', None),
+        ('   I look at the folder you give me and show the plan. Nothing changes without your yes.', 'dim'),
+        ('3) Nothing for now', None),
+        ('   Later: w4ve init', 'dim'))
+
+
+def first_steps(command, *, setup=None, server_dir=None, banner=None):
     ui = terminal_ui()
     view = ui.Output() if ui else None
     terminal = None
@@ -100,6 +111,11 @@ def first_steps(command, *, setup=None, server_dir=None):
                 terminal = open('/dev/tty', 'r+')
             except OSError:
                 pass
+        menu = terminal is not None and setup is None
+        if view and banner:
+            dim_code = ui.Palette.dim
+            view.banner(banner, [(text, dim_code if style == 'dim' else None) for text, style in MENU]
+                        if menu else ())
         if terminal is None and setup is None:
             if view:
                 view.card('W4VE installed', 'w4ve init')
@@ -112,14 +128,10 @@ def first_steps(command, *, setup=None, server_dir=None):
             return terminal.readline().strip() if terminal else ''
         if setup is None:
             # Enter does what most people came for: a new server.
-            dim = (lambda text: ui.Style.paint(text, ui.Palette.dim)) if ui else (lambda text: text)
-            output('What do you want to do?')
-            output('  1) Create a new server')
-            output(dim('     A Fabric server ready to play. I ask for the version and the folder.'))
-            output('  2) Use a server I already have')
-            output(dim('     I look at the folder you give me and show the plan. Nothing changes without your yes.'))
-            output('  3) Nothing for now')
-            output(dim('     Later: w4ve init'))
+            if not (view and banner):
+                dim = (lambda text: ui.Style.paint(text, ui.Palette.dim)) if ui else (lambda text: text)
+                for text, style in MENU:
+                    output(dim('  ' + text) if style == 'dim' else ('  ' + text if text else ''))
             prompt = view.prompt('', '1') if view else 'Choose [1]: '
             choice = answer(prompt)
             while choice not in ('', '1', '2', '3'):
@@ -328,14 +340,14 @@ def main():
         output("W4VE installed: %s" % command)
         if not args.no_path:
             setup_path(command)
+        version = None
         if view and args.archive and fresh:
             # Read the release manifest only when available (fixtures can mock install).
             try:
                 version = read_archive(args.archive)[0]
             except OSError:
                 version = 'ready'
-            view.banner(version)
-        return first_steps(command, setup=args.setup, server_dir=args.server_dir)
+        return first_steps(command, setup=args.setup, server_dir=args.server_dir, banner=version)
     except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
         output("W4VE installation refused: %s" % exc, error=True)
         return 1
