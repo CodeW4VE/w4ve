@@ -107,7 +107,7 @@ VERSION_TOKEN = re.compile(r"\d+\.\d+(?:\.\d+)?")
 # --------------------------------------------------------------------- output
 
 from terminalui import Output, Palette, Progress, Style as Out, WAVE, wave_lines
-from terminalui import plain, read_line, GoBack
+from terminalui import plain, read_line, GoBack, tr
 
 
 def banner():
@@ -2541,6 +2541,8 @@ def status_board(server, *, rt=None, processes=None, guardian=None):
             command = service.get('command') or []
             interpreter = Path(command[0]) if command else Path('/missing')
             prepared = interpreter.is_file() and (interpreter.parent.parent / 'preparation.json').is_file()
+            if not prepared and not ready and owner and server.settings_of(owner).get('python_bin') not in (None, '', 'python3'):
+                prepared = python_has_all(command[0], raw.get('python_requires') or [])
             row(name + ' Python', prepared or ready, 'validated' if prepared or ready else 'needs preparation', f'w4ve prepare {name}')
         if owner and missing_settings(server, owner):
             repair = f'w4ve configure {owner}'
@@ -2598,6 +2600,29 @@ def show_status_board(server, *, rt=None, processes=None, guardian=None):
 # Asked of the interpreter the service will really use. One process, both
 # spellings, and no import: a distribution that is installed answers here even
 # when its import name is nothing like it.
+def python_has_all(interpreter, requirements):
+    """Does this interpreter already have every one of these distributions?
+
+    4-nov: an admin (and the GL fixture, offline) pointed `python_bin` at a
+    Python that already had the hub's packages, and configure still insisted
+    on building an environment and downloading them, which fails offline.
+    """
+    if not interpreter or not requirements:
+        return False
+    if "/" in str(interpreter) and not Path(interpreter).exists():
+        return False
+    for module in requirements:
+        name = module.split("[")[0].split("=")[0].split(">")[0].split("<")[0].strip()
+        try:
+            probe = subprocess.run([str(interpreter), "-c", DISTRIBUTION_PROBE, name, name.replace("_", "-")],
+                                   capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if probe.returncode != 0:
+            return False
+    return True
+
+
 DISTRIBUTION_PROBE = """
 import importlib.metadata as meta, sys
 for name in sys.argv[1:]:
@@ -3360,7 +3385,19 @@ def declarations_for(server, pid):
     entry = server.state["pieces"].get(pid) or {}
     if module is None:
         return []
+    learn_piece_words(entry)
     return module.declarations_of({"settings": entry.get("settings") or []})
+
+
+def learn_piece_words(entry):
+    """Add a piece's own translations to the catalog the output layer uses."""
+    import terminalui
+    words = (entry.get("i18n") or {}).get(terminalui.language() or "") or {}
+    if words and isinstance(words, dict):
+        added = {str(k): str(v) for k, v in words.items() if isinstance(k, str) and isinstance(v, str)}
+        if any(terminalui.SPANISH.get(k) != v for k, v in added.items()):
+            terminalui.SPANISH.update(added)
+            terminalui._TEMPLATES.clear()
 
 
 def missing_settings(server, pid):
@@ -3552,7 +3589,7 @@ def _ask_one(declaration, current, context, server, pid, args, position=''):
         _print_bot_hint(server, pid, [declaration], context)
     say()
     kind = 'required' if declaration.required else 'optional, Enter skips it'
-    say(Out.paint(f'{position}{declaration.title}', Palette.question) + Out.dim(f'  ({kind})'))
+    say(Out.paint(f'{position}{tr(declaration.title)}', Palette.question) + Out.dim(f'  ({tr(kind)})'))
     say(Out.dim(declaration.data.get('prompt_help') or declaration.help))
     if declaration.data.get('example') and declaration.type not in ('bool', 'choice'):
         # 4-nov: "what do I put here?" for the address. An example answers it.
@@ -3868,6 +3905,9 @@ def prepare_configured_piece(server, pid, args):
             previous = json.loads(metadata.read_text()) if metadata.is_file() else {}
             if interpreter.is_file() and all(previous.get(key) == planned[key] for key in ('requirements', 'extras')):
                 continue
+            chosen = server.settings_of(pid).get('python_bin')
+            if chosen and chosen != 'python3' and python_has_all(service['command'][0], planned['requirements']):
+                continue  # the admin's own Python already has it all
         except (OSError, ValueError, KeyError):
             previous = {}
         pending.append(name)

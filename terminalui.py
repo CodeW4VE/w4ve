@@ -64,6 +64,15 @@ SPANISH = {
     'New terminals find `w4ve` by themselves. To use it in this one too:':
         'Las terminales nuevas ya encuentran `w4ve`. Para usarlo tambi\u00e9n en esta:',
     'Run it now?': '¿Lo corro ahora?',
+    'required': 'obligatoria',
+    'optional, Enter skips it': 'opcional, Enter la salta',
+    'Getting the Discord token (two minutes, once)': 'Cómo sacar el token de Discord (dos minutos, una vez)',
+    '  1. https://discord.com/developers/applications  ->  New Application':
+        '  1. https://discord.com/developers/applications  ->  New Application',
+    '  2. Bot tab  ->  Reset Token  ->  copy it': '  2. Pestaña Bot  ->  Reset Token  ->  cópialo',
+    '  3. Bot tab  ->  Message Content Intent  ->  ON': '  3. Pestaña Bot  ->  Message Content Intent  ->  ON',
+    '     (without that last one the bridge sees empty messages)': '     (sin eso último el puente ve los mensajes vacíos)',
+    '  4. paste it here when asked': '  4. pégalo aquí cuando te lo pida',
     '  e.g. {}': '  p. ej. {}',
     '  {} and {} more': '  {} y {} más',
     'Everything is running.': 'Todo está andando.',

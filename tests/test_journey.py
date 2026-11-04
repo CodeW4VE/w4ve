@@ -144,6 +144,17 @@ class CommunityTests(unittest.TestCase):
             self.assertTrue(community and not community[0]['ok'], rows)
 
 
+class PieceWordsTests(unittest.TestCase):
+    def test_a_piece_brings_its_own_spanish(self):
+        # 4-nov: WaveChat's questions stayed in English with the CLI in Spanish.
+        entry = {"i18n": {"es": {"Public address": "Dirección pública"}}}
+        with mock.patch.dict(os.environ, {"W4VE_LANG": "es"}):
+            w4ve.learn_piece_words(entry)
+            self.assertEqual(terminalui.tr("Public address"), "Dirección pública")
+        with mock.patch.dict(os.environ, {"W4VE_LANG": "en"}):
+            self.assertEqual(terminalui.tr("Public address"), "Public address")
+
+
 class ArrowTests(unittest.TestCase):
     def test_arrow_uses_the_launcher_while_the_shell_has_no_path(self):
         # 4-nov: `run` said "w4ve status" and the same shell said "command not found".

@@ -625,6 +625,9 @@ class Install:
                   # value into a question with help text.
                   "settings": self.manifest.data.get("settings") or [],
                   "guide": self.manifest.guide,
+                  # Its own words in other languages ({"es": {"English": "Español"}}),
+                  # so a piece's questions follow the person's language too (4-nov).
+                  "i18n": self.manifest.data.get("i18n") or {},
                   "package": self.package.name}
         if self.manifest.data.get("pairing") is not None:
             record["pairing"] = self.manifest.data["pairing"]
