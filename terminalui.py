@@ -520,8 +520,10 @@ def read_line(prompt, *, default=None, options=(), paths=False, stream=None, inf
                 raise KeyboardInterrupt
             if c == 4:
                 if not buf:
+                    # At a real terminal Ctrl+D on an empty line means "leave",
+                    # like in a shell; only a pipe that ends means "the default".
                     stream.write('\r\n')
-                    raise EOFError
+                    raise KeyboardInterrupt
                 if pos < len(buf):
                     del buf[pos]
             elif c in (127, 8):
