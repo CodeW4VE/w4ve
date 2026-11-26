@@ -168,5 +168,72 @@ class PairingTests(unittest.TestCase):
         self.assertFalse((self.root / "w4ve/identity").exists())
 
 
+class ServerNameQuestionTests(unittest.TestCase):
+    """26-nov: a hub in ~/server showed up as [server]; now it asks, folder as default."""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "server"
+        (self.root / "server").mkdir(parents=True)
+        (self.root / "w4ve.toml").write_text('[server]\nkind="server"\ngame_dir="server"\n')
+        self.server = w4ve.Server(self.root)
+        settings = {"native_chat": True, "public_url": "https://chat.example.test"}
+        self.server.settings_of = lambda pid: settings
+
+    def pair(self, answers, tty=True):
+        typed = iter(answers)
+        def read_line(prompt, default=None, **kwargs):
+            answer = next(typed)
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+        out, err = StringIO(), StringIO()
+        with mock.patch.object(w4ve.sys.stdin, "isatty", return_value=tty), \
+                mock.patch.object(w4ve, "read_line", side_effect=read_line), \
+                redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(w4ve._configure_pairing(self.server, "wavechat-server", {"pairing": SPEC}), 0)
+        identity = json.loads((self.root / "w4ve/service/chat/native.json").read_text())
+        return w4ve._current_server_name(self.server, identity), out.getvalue(), err.getvalue()
+
+    def test_a_generic_folder_name_is_asked_and_saved(self):
+        name, out, err = self.pair(["Mal Nombre!", "survival"])
+        self.assertEqual(name, "survival")
+        self.assertIn("[server]", out)
+        self.assertIn("lowercase", err)          # the bad answer was refused, then asked again
+        self.assertIn("[survival]", out)
+        self.assertNotIn("w4ve community label", out)
+
+    def test_enter_keeps_the_folder_name_and_says_how_to_change_it(self):
+        name, out, err = self.pair([""])
+        self.assertEqual(name, "server")
+        self.assertIn("w4ve community label server", out)
+
+    def test_esc_and_no_terminal_keep_the_folder_name(self):
+        self.assertEqual(self.pair([w4ve.GoBack()])[0], "server")
+        name, out, err = self.pair([], tty=False)
+        self.assertEqual(name, "server")
+        self.assertIn("w4ve community label server", out)
+
+    def test_a_name_another_server_has_is_refused(self):
+        # The hub is paired once (keeps "server"), then a second server joins as "cmp".
+        self.assertEqual(self.pair([""])[0], "server")
+        authority = Authority(self.root / "w4ve/identity/authority.sqlite3")
+        authority.join_server(authority.invite_server("wavechat-server", "cmp")["code"])
+        name, out, err = self.pair(["cmp", "creative"])
+        self.assertEqual(name, "creative")
+        self.assertIn("already called cmp", err)
+
+    def test_a_folder_with_a_real_name_is_not_asked(self):
+        root = Path(self.temp.name) / "smp"
+        (root / "server").mkdir(parents=True)
+        (root / "w4ve.toml").write_text('[server]\nkind="server"\ngame_dir="server"\n')
+        self.server = w4ve.Server(root)
+        settings = {"native_chat": True, "public_url": "https://chat.example.test"}
+        self.server.settings_of = lambda pid: settings
+        self.root = root
+        name, out, err = self.pair([])       # any question would hit StopIteration
+        self.assertEqual(name, "smp")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4021,14 +4021,66 @@ def _configure_pairing(server, pid, entry):
         # "restart the companion" meant nothing to a new admin.
         say(f"{Out.sym('ok')} The {pid} mod on this server and its service are linked; "
             "it takes effect the next time Minecraft starts.")
-        from pairing import default_server_name
-        named = default_server_name(server.root)
-        if named in ('server', 'servers', 'minecraft', 'mc', 'srv', 'servidor', 'game'):
+        named = _current_server_name(server, result)
+        if named in GENERIC_SERVER_NAMES:
             # 4-nov, real test: Discord showed "alice [server]" because the
-            # default folder is ~/server. Said now, while it is easy to change.
+            # default folder is ~/server. 26-nov: asked here, with the folder
+            # as the default, instead of only saying how to change it later.
+            named = _ask_server_name(server, result, named)
+        if named in GENERIC_SERVER_NAMES:
             say(Out.dim(f"  In the shared chat this server shows as [{named}]. "
                         f"A name players recognise: `w4ve community label {named} <name>`"))
     return 0
+
+
+# Folder names that say nothing in a chat line shared by several servers.
+GENERIC_SERVER_NAMES = ('server', 'servers', 'minecraft', 'mc', 'srv', 'servidor', 'game')
+
+
+def _authority(server):
+    from identity import Authority
+    return Authority(Path(server.root) / "w4ve/identity/authority.sqlite3")
+
+
+def _current_server_name(server, paired):
+    """The name the community knows this server by (pairing set it from the folder)."""
+    from pairing import default_server_name
+    try:
+        rows = _authority(server).community_servers(paired["community"])["servers"]
+        return next(row["name"] for row in rows if row["instance"] == paired["instance"])
+    except (StopIteration, KeyError, ValueError, OSError):
+        return default_server_name(server.root)
+
+
+def _ask_server_name(server, paired, current):
+    """Ask what players call this server; Enter (or no terminal) keeps `current`."""
+    from identity import server_name, NameTaken
+    if not sys.stdin.isatty():
+        return current
+    say()
+    while True:
+        try:
+            answer = read_line(Output().prompt(
+                f"What do players call this server? It shows as [{current}] in the shared chat and in Discord",
+                current, f"Lowercase letters, digits, - or _ (up to 24). Enter keeps {current}."),
+                default=current).strip().lower()
+        except (EOFError, GoBack):
+            say()
+            return current
+        if not answer or answer == current:
+            return current
+        try:
+            server_name(answer)
+        except ValueError as exc:
+            problem(str(exc))
+            continue
+        try:
+            _authority(server).name_instance(paired["community"], paired["instance"], answer)
+        except NameTaken:
+            problem(f"another server of the community is already called {answer}; choose another name")
+            continue
+        say(f"{Out.sym('ok')} " + tr(f"In the shared chat this server shows as [{answer}]."))
+        return answer
 
 
 def _print_bot_hint(server, pid, declarations, values):
