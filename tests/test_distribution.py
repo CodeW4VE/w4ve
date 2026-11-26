@@ -68,6 +68,61 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn('Traceback', errors.getvalue())
         self.assertNotIn('\033', errors.getvalue())
 
+    def run_bootstrap(self, tty):
+        """get.sh's Python with the release served from self.archive; returns run()'s stdin."""
+        name = self.archive.name
+        version = name[len('w4ve-'):-len('.tar.gz')]
+        blobs = {'https://fixture.test/' + name: self.archive.read_bytes(),
+                 'https://fixture.test/' + name + '.sha256':
+                     (hashlib.sha256(self.archive.read_bytes()).hexdigest() + '  ' + name + '\n').encode(),
+                 'https://fixture.test/install.py': (self.archive.parent / 'install.py').read_bytes()}
+        release = {'tag_name': 'v' + version, 'assets': [
+            {'name': url.rsplit('/', 1)[1], 'browser_download_url': url} for url in blobs]}
+        def urlopen(request, timeout=None):
+            url = request.full_url
+            return io.BytesIO(json.dumps(release).encode() if 'api.github.com' in url else blobs[url])
+        class Stream(io.StringIO):
+            def reconfigure(self, **kwargs):
+                pass
+        opened = []
+        def fake_open(path, *args, **kwargs):
+            if path == '/dev/tty':
+                if tty is None:
+                    raise OSError(6, 'No such device or address')
+                opened.append(tty)
+                return tty
+            return open(path, *args, **kwargs)
+        seen = {}
+        def run(command, **kwargs):
+            seen['stdin'] = kwargs.get('stdin')
+            seen['closed_during_run'] = getattr(kwargs.get('stdin'), 'closed', None)
+            return subprocess.CompletedProcess(command, 0)
+        code = (ROOT / 'get.sh').read_text(encoding='utf-8').split("<<'PYTHON'\n", 1)[1].rsplit('\nPYTHON', 1)[0]
+        env = {'W4VE_PREFIX': str(self.prefix), 'W4VE_BIN': str(self.bin)}
+        with contextlib.redirect_stdout(Stream()), contextlib.redirect_stderr(Stream()), \
+                mock.patch.object(sys, 'platform', 'linux'), \
+                mock.patch.object(sys, 'argv', ['get.sh']), \
+                mock.patch.dict('os.environ', env), \
+                mock.patch('urllib.request.urlopen', side_effect=urlopen), \
+                mock.patch('subprocess.run', side_effect=run):
+            exec(compile(code, 'get.sh:python', 'exec'), {'__name__': '__capture__', 'open': fake_open})
+        return seen, opened
+
+    def test_bootstrap_hands_the_terminal_to_the_installer(self):
+        # curl | sh: Python's own stdin is the heredoc, already read to the end.
+        # Without the terminal the setup menu could never read an answer.
+        tty = io.BytesIO(b'')
+        seen, opened = self.run_bootstrap(tty)
+        self.assertIs(seen['stdin'], tty)
+        self.assertFalse(seen['closed_during_run'])
+        self.assertTrue(tty.closed)
+
+    def test_bootstrap_without_a_terminal_keeps_its_stdin(self):
+        # Docker, CI, systemd: no /dev/tty, and that is not an error.
+        seen, opened = self.run_bootstrap(None)
+        self.assertIsNone(seen['stdin'])
+        self.assertEqual(opened, [])
+
     def test_standalone_installer_loads_the_verified_shared_ui(self):
         installer = self.work / 'install.py'
         installer.write_bytes((ROOT / 'install.py').read_bytes())
