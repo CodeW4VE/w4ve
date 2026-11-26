@@ -223,6 +223,17 @@ SPANISH = {
         '{} todav\u00eda no tiene registro DNS. Crea un registro A para {} que apunte a la IP p\u00fablica '
         'de esta m\u00e1quina; los jugadores no pueden conectarse hasta que exista. Puedes dejar esta '
         'direcci\u00f3n y crear el registro despu\u00e9s.',
+    # the server's name in the shared chat (decided 26-nov: ask it, folder as default)
+    'What do players call this server? It shows as [{}] in the shared chat and in Discord':
+        '\u00bfC\u00f3mo le dicen los jugadores a este server? Sale como [{}] en el chat compartido y en Discord',
+    'Lowercase letters, digits, - or _ (up to 24). Enter keeps {}.':
+        'Min\u00fasculas, n\u00fameros, - o _ (hasta 24). Enter deja {}.',
+    'another server of the community is already called {}; choose another name':
+        'otro server de la comunidad ya se llama {}; elige otro nombre',
+    'In the shared chat this server shows as [{}].': 'En el chat compartido este server sale como [{}].',
+    '  In the shared chat this server shows as [{}]. A name players recognise: `w4ve community label {} <name>`':
+        '  En el chat compartido este server sale como [{}]. Un nombre que reconozcan los jugadores: '
+        '`w4ve community label {} <nombre>`',
 }
 _TEMPLATES = []
 
