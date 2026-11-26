@@ -107,11 +107,22 @@ with tempfile.TemporaryDirectory(prefix="w4ve-get-") as work:
         checked.finish()
     else:
         print("[2/4] Archive checksum verified")
-    if not os.environ.get('W4VE_BIN'):
+    if not os.environ.get('W4VE_BIN') and 'default_bin_dir' in installer:
+        # Releases before 0.6.0 (W4VE_VERSION=0.5.0) do not have it: keep ~/.local/bin.
         bin_dir = installer['default_bin_dir']()
-    result = subprocess.run([sys.executable, str(work / "install.py"), "--archive",
-                             str(work / archive), "--prefix", str(prefix),
-                             "--bin-dir", str(bin_dir), *sys.argv[1:]])
+    # The heredoc supplies Python's source. Give the installer the terminal
+    # back so its setup menu and the server setup it launches can read input.
+    try:
+        terminal = open('/dev/tty', 'rb')
+    except OSError:
+        terminal = None
+    try:
+        result = subprocess.run([sys.executable, str(work / "install.py"), "--archive",
+                                 str(work / archive), "--prefix", str(prefix),
+                                 "--bin-dir", str(bin_dir), *sys.argv[1:]], stdin=terminal)
+    finally:
+        if terminal is not None:
+            terminal.close()
     if result.returncode:
         sys.exit(result.returncode)
     prefix.mkdir(parents=True, exist_ok=True)
