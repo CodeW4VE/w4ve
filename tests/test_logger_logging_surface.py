@@ -71,3 +71,29 @@ class LoggerSurface(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrimeBackupShapes(unittest.TestCase):
+    """The other two things PrimeBackup 1.13.1 needed (7-dic): str-subclass fields and zero-argument requires."""
+
+    def test_str_subclass_field_is_built(self):
+        import mcdr.serializer as ser
+
+        class Duration(str):
+            @property
+            def value(self):
+                return {"m": 60, "h": 3600}[self[-1]] * int(self[:-1])
+
+        class Job(ser.Serializable):
+            interval: Duration = Duration("1h")
+
+        job = ser.deserialize({"interval": "30m"}, Job) if hasattr(ser, "deserialize") else Job.deserialize({"interval": "30m"})
+        self.assertIsInstance(job.interval, Duration)
+        self.assertEqual(job.interval.value, 1800)
+
+    def test_zero_argument_requires(self):
+        from mcdr.command import _call
+        self.assertTrue(_call(lambda: True, "source", "context"))
+        self.assertEqual(_call(lambda s: s, "source", "context"), "source")
+        self.assertEqual(_call(lambda s, c: (s, c), "source", "context"), ("source", "context"))
+        self.assertEqual(_call(lambda *a: a, "source", "context"), ("source", "context"))

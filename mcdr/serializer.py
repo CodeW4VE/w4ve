@@ -227,6 +227,21 @@ def _coerce(value, wanted, name):
             return re.compile(value), ""
         except re.error as bad:
             return None, "%s is not a valid regular expression: %s" % (name, bad)
+    # Subclasses of a plain type are built from it, as MCDR does: PrimeBackup's
+    # `Duration('1h')` is a str subclass with `.value`, and a plain '1h' handed
+    # back instead blew up as "'str' object has no attribute 'value'" when its
+    # scheduler started (found under wings, 7-dic).
+    for base in (str, int, float):
+        if isinstance(wanted, type) and wanted is not base and issubclass(wanted, base) \
+                and not issubclass(wanted, (enum.Enum, bool)):
+            if isinstance(value, wanted):
+                return value, ""
+            if isinstance(value, base) or (base is float and isinstance(value, int) and not isinstance(value, bool)):
+                try:
+                    return wanted(value), ""
+                except (TypeError, ValueError) as bad:
+                    return None, "%s: %s" % (name, bad)
+            return None, "%s should be %s, not %r" % (name, base.__name__, value)
     if wanted is str:
         if not isinstance(value, str):
             return None, "%s should be text, not %r" % (name, value)
