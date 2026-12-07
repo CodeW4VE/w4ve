@@ -22,6 +22,7 @@ import contextlib
 import importlib.util
 import sys
 import threading
+import logging
 import traceback
 import types
 import zipfile
@@ -67,12 +68,70 @@ CLAIMED_MCDR_VERSION = "2.15.5"
 
 
 class Logger:
-    """What `server.logger` is. Named, so an operator knows who said it."""
+    """What `server.logger` is. Named, so an operator knows who said it.
+
+    MCDR's logger IS a `logging.Logger`, and plugins treat it as one:
+    PrimeBackup 1.13 calls `setLevel` and `isEnabledFor` on it and adds its own
+    handlers (found under wings, 7-dic; the 1.9.5 measured in August did not).
+    So this answers the `logging.Logger` surface plugins use, while still
+    writing through the host like before.
+    """
 
     def __init__(self, host, plugin_id=None):
         self.host = host
         self.plugin_id = plugin_id
         self.file = None
+        self.level = logging.NOTSET      # NOTSET: follow the host (debug or not)
+        self.handlers = []
+        self.name = plugin_id or "mcdr"
+
+    # --- the logging.Logger surface
+    def setLevel(self, level):
+        self.level = logging._checkLevel(level)
+
+    def getEffectiveLevel(self):
+        if self.level != logging.NOTSET:
+            return self.level
+        return logging.DEBUG if getattr(self.host, "debug", False) else logging.INFO
+
+    def isEnabledFor(self, level):
+        return level >= self.getEffectiveLevel()
+
+    def addHandler(self, handler):
+        if handler not in self.handlers:
+            self.handlers.append(handler)
+
+    def removeHandler(self, handler):
+        if handler in self.handlers:
+            self.handlers.remove(handler)
+
+    def hasHandlers(self):
+        return bool(self.handlers)
+
+    def getChild(self, suffix):
+        return Logger(self.host, "%s.%s" % (self.name, suffix))
+
+    def _emit(self, levelno, message, exc_info=None):
+        if not self.isEnabledFor(levelno):
+            return
+        self._say(logging.getLevelName(levelno).replace("WARNING", "WARN"), message)
+        for handler in list(self.handlers):
+            record = logging.LogRecord(self.name, levelno, "", 0, message, None, exc_info)
+            if levelno >= handler.level:
+                try:
+                    handler.handle(record)
+                except Exception:
+                    pass
+
+    @staticmethod
+    def _text(message, args):
+        message = str(message)
+        if args:
+            try:
+                return message % args
+            except (TypeError, ValueError):
+                return " ".join([message] + [str(a) for a in args])
+        return message
 
     def _say(self, level, message):
         who = self.plugin_id or "mcdr"
@@ -84,23 +143,30 @@ class Logger:
             except (OSError, ValueError):
                 self.file = None
 
-    def info(self, message, *args):
-        self._say("INFO", message % args if args else message)
+    def log(self, level, message, *args, **kwargs):
+        self._emit(level, self._text(message, args))
 
-    def warning(self, message, *args):
-        self._say("WARN", message % args if args else message)
+    def info(self, message, *args, **kwargs):
+        self._emit(logging.INFO, self._text(message, args))
+
+    def warning(self, message, *args, **kwargs):
+        self._emit(logging.WARNING, self._text(message, args))
 
     warn = warning
 
-    def error(self, message, *args):
-        self._say("ERROR", message % args if args else message)
+    def error(self, message, *args, **kwargs):
+        self._emit(logging.ERROR, self._text(message, args))
+
+    def critical(self, message, *args, **kwargs):
+        self._emit(logging.CRITICAL, self._text(message, args))
+
+    fatal = critical
 
     def debug(self, message, *args, **kwargs):
-        if self.host.debug:
-            self._say("DEBUG", message % args if args else message)
+        self._emit(logging.DEBUG, self._text(message, args))
 
-    def exception(self, message, *args):
-        self._say("ERROR", message % args if args else message)
+    def exception(self, message, *args, **kwargs):
+        self._emit(logging.ERROR, self._text(message, args))
         for line in traceback.format_exc().splitlines():
             self._say("ERROR", "    " + line)
 
