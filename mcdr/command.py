@@ -177,12 +177,21 @@ def _call(callback, source, context):
     """
     try:
         signature = inspect.signature(callback)
-        wanted = len([p for p in signature.parameters.values()
-                      if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
-                      and p.default is p.empty])
+        params = list(signature.parameters.values())
+        if any(p.kind == p.VAR_POSITIONAL for p in params):
+            wanted = 2
+        else:
+            wanted = len([p for p in params
+                          if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+                          and p.default is p.empty])
     except (TypeError, ValueError):
         wanted = 2
-    if wanted <= 1:
+    # `requires(lambda: config.enabled)` takes nothing at all: PrimeBackup
+    # writes it that way, and passing it the source was a TypeError on every
+    # `!!pb` (found under wings, 7-dic).
+    if wanted == 0:
+        return callback()
+    if wanted == 1:
         return callback(source)
     return callback(source, context)
 
