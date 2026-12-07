@@ -14,6 +14,7 @@ Reimplemented from documented behaviour, never copied: MCDR is LGPL-3.0.
 """
 
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -39,6 +40,16 @@ class RconConnection:
         self.password = password
         self.logger = logger
         self.connection = None
+        # Internals of MCDR's own RconConnection that plugins subclass into:
+        # MultiRconAPI 2.0.x does `with self.command_lock:` and checks
+        # `self.socket is None` before connecting (found under wings, 7-dic;
+        # 1.0.0, the one measured in August, used neither).
+        self.command_lock = threading.RLock()
+
+    @property
+    def socket(self):
+        """None when disconnected, like MCDR's; what it holds is ours."""
+        return self.connection
 
     def connect(self):
         if _rcon is None:
@@ -71,6 +82,10 @@ class RconConnection:
         server restart is dead and says nothing about it until you write to
         it, which is exactly when a plugin asks its question.
         """
+        with self.command_lock:
+            return self._send(command, max_retry_time)
+
+    def _send(self, command, max_retry_time):
         for attempt in range(max(1, int(max_retry_time))):
             if self.connection is None and not self.connect():
                 return None

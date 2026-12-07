@@ -6711,8 +6711,17 @@ def cmd_run(args, index):
 
     def console():
         # Whatever the operator types goes to the server, exactly like the
-        # console they are used to.
+        # console they are used to, except `!!commands`: those are the
+        # plugins', as they were under MCDR. Without this, a panel (whose
+        # console IS this stdin) sent `!!pb` to Minecraft and got "Unknown
+        # command" (found under wings, 7-dic). Same rule as the socket's `send`.
         for line in sys.stdin:
+            if line.strip().startswith("!!"):
+                claimed, lines = guardian.plugins_console(line)
+                if claimed:
+                    for answer in lines:
+                        say(answer)
+                    continue
             proc = guardian.watched.get("server")
             if proc:
                 proc.send(line)
@@ -7661,7 +7670,10 @@ def machine_output(args):
             or (command == 'http' and (not args.out or args.flavour == 'check' or args.dry_run)))
 
 
-NOT_OFFERED = ('console', 'logs', 'help')
+# `run`: after the guardian stops there is nothing to offer. In a container the
+# guardian is PID 1 and wings gives it a TTY, so "Run it now?" waited forever
+# for an answer and the container never exited (found under wings, 7-dic).
+NOT_OFFERED = ('console', 'logs', 'help', 'run')
 
 
 def offer_next_step(args, nexts):
