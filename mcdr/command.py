@@ -564,6 +564,46 @@ class CountingLiteral(Literal):
         return ParseResult(1, result.char_read)
 
 
+class NodeDefinition:
+    """What `SimpleCommandBuilder.arg()` and `.literal()` return in MCDR 2.6+.
+
+    A factory plus things to do to the node once it exists, chained:
+    `builder.arg('name', Text).suggests(names).requires(is_admin)`. PrimeBackup
+    1.13 builds its `!!pb` tree this way, and a builder whose `arg()` returned
+    the builder died on `.suggests` (found under wings, 7-dic).
+    """
+
+    def __init__(self, factory):
+        self._factory = factory
+        self._processors = []
+
+    def create_node(self, name):
+        node = self._factory(name) if callable(self._factory) else self._factory
+        for process in self._processors:
+            process(node)
+        return node
+
+    def post_process(self, processor):
+        self._processors.append(processor)
+        return self
+
+    def requires(self, requirement, failure_message_getter=None):
+        return self.post_process(lambda node: node.requires(requirement, failure_message_getter))
+
+    def precondition(self, precondition):
+        return self.post_process(lambda node: node.precondition(precondition)
+                                 if hasattr(node, "precondition") else node.requires(precondition))
+
+    def suggests(self, suggestion):
+        return self.post_process(lambda node: node.suggests(suggestion))
+
+    def on_error(self, error_type, handler, handled=False):
+        return self.post_process(lambda node: node.on_error(error_type, handler, handled=handled))
+
+    def on_child_error(self, error_type, handler, handled=False):
+        return self.post_process(lambda node: node.on_child_error(error_type, handler, handled=handled))
+
+
 class SimpleCommandBuilder:
     """The shorthand: declare paths as strings and let the builder shape them.
 
@@ -576,32 +616,57 @@ class SimpleCommandBuilder:
     def __init__(self):
         self._commands = {}
         self._arguments = {}
+        self._literals = {}
         self._post_process = None
 
-    def command(self, path, callback):
+    def command(self, path, callback=None):
+        """`builder.command('!!x a', func)`, or `@builder.command('!!x a')` as a decorator."""
+        if callback is None:
+            def decorator(func):
+                self._commands[path.strip()] = func
+                return func
+            return decorator
         self._commands[path.strip()] = callback
-        return self
+        return None
 
     def arg(self, name, factory):
-        self._arguments[name] = factory
-        return self
+        name = name[1:-1] if self.ARGUMENT.match(name) else name
+        definition = NodeDefinition(factory)
+        self._arguments[name] = definition
+        return definition
+
+    def literal(self, name, factory=None):
+        definition = NodeDefinition(factory or Literal)
+        self._literals[name] = definition
+        return definition
 
     def post_process(self, callback):
         self._post_process = callback
         return self
 
+    def clean_cache(self):
+        return None
+
+    def register(self, server):
+        for root in self.build():
+            server.register_command(root)
+
+    def add_children_for(self, parent):
+        for root in self.build():
+            parent.then(root)
+
     def _node_for(self, token):
         match = self.ARGUMENT.match(token)
         if not match:
-            return Literal(token)
+            definition = self._literals.get(token)
+            return definition.create_node(token) if definition else Literal(token)
         name = match.group("name")
-        factory = self._arguments.get(name)
-        if factory is None:
+        definition = self._arguments.get(name)
+        if definition is None:
             return Text(name)
-        node = factory(name) if callable(factory) else factory
-        return node
+        return definition.create_node(name)
 
-    def build(self):
+    def build(self, use_cache=True):
         """Turn every declared path into one tree per root word."""
         roots = {}
         for path, callback in self._commands.items():
