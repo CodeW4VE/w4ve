@@ -97,3 +97,23 @@ class PrimeBackupShapes(unittest.TestCase):
         self.assertEqual(_call(lambda s: s, "source", "context"), "source")
         self.assertEqual(_call(lambda s, c: (s, c), "source", "context"), ("source", "context"))
         self.assertEqual(_call(lambda *a: a, "source", "context"), ("source", "context"))
+
+
+class OptionalFields(unittest.TestCase):
+    def test_optional_custom_type_is_built(self):
+        from typing import Optional
+        import mcdr.serializer as ser
+
+        class Duration(str):
+            @property
+            def value(self):
+                return int(self[:-1]) * 3600
+
+        class Job(ser.Serializable):
+            interval: Optional[Duration] = None
+            crontab: Optional[str] = None
+
+        job = Job.deserialize({"interval": "2h", "crontab": None})
+        self.assertIsInstance(job.interval, Duration)
+        self.assertEqual(job.interval.value, 7200)
+        self.assertIsNone(job.crontab)
