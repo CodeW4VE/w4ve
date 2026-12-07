@@ -162,3 +162,18 @@ class NodeWalking(unittest.TestCase):
         lines = []
         root.print_tree(lines.append)
         self.assertEqual(len(lines), 3)
+
+
+class PatternLists(unittest.TestCase):
+    def test_list_of_patterns_is_compiled(self):
+        import re
+        from typing import List
+        import mcdr.serializer as ser
+
+        class ServerConfig(ser.Serializable):
+            saved_world_regex: List[re.Pattern] = [re.compile("Saved the game")]
+            names: List[str] = []
+
+        c = ServerConfig.deserialize({"saved_world_regex": ["Saved the (game|world)"], "names": ["a"]})
+        self.assertTrue(c.saved_world_regex[0].fullmatch("Saved the world"))
+        self.assertEqual(c.names, ["a"])

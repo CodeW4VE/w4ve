@@ -343,7 +343,17 @@ def _worth_coercing(inner):
     every element through the type checker would turn one bad line into a
     dropped element in configs that have worked for years.
     """
-    return isinstance(inner, type) and issubclass(inner, Serializable)
+    if _is_pattern_type(inner):
+        # PrimeBackup: `saved_world_regex: List[re.Pattern]`, then
+        # `pattern.fullmatch(...)` on every console line (7-dic).
+        return True
+    if not isinstance(inner, type):
+        return False
+    if issubclass(inner, (Serializable, enum.Enum)):
+        return True
+    # Custom types built from a plain value (PrimeBackup's Duration is a str
+    # subclass). Plain str/int/float stay as they are, as the note above says.
+    return any(issubclass(inner, base) and inner is not base for base in (str, int, float))
 
 
 def serialize(obj):
