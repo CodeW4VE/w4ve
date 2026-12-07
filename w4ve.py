@@ -6689,6 +6689,7 @@ def cmd_run(args, index):
             interactive and not getattr(args, 'here', False) and not args.take_over and not args.quiet):
         return run_in_background(server, rt, args)
     guardian.echo = not args.quiet
+    guardian.exit_with_server = getattr(args, 'exit_with_server', False)
     if not args.quiet:
         def ready_notice():
             show_connection(server)
@@ -6716,6 +6717,9 @@ def cmd_run(args, index):
         # console IS this stdin) sent `!!pb` to Minecraft and got "Unknown
         # command" (found under wings, 7-dic). Same rule as the socket's `send`.
         for line in sys.stdin:
+            if line.strip() in ("stop", "/stop") and guardian.watched.get("server"):
+                # An operator stopping Minecraft is a stop, not a crash to restart.
+                guardian.watched["server"].asked_to_stop = True
             if line.strip().startswith("!!"):
                 claimed, lines = guardian.plugins_console(line)
                 if claimed:
@@ -7409,6 +7413,9 @@ def build_parser():
     run.add_argument("--take-over", action="store_true",
                      help="take the running server, console and all, from the "
                           "guardian that has it, without restarting it")
+    run.add_argument("--exit-with-server", action="store_true",
+                     help="when Minecraft stops, stop the guardian too, like MCDR does; "
+                          "what a panel (wings) expects from the container's main process")
 
     maintenance = add('exec-service', cmd_exec_service, 'run one maintenance command with an installed service environment')
     maintenance.add_argument('--python-module', help='use this module with the configured Python service interpreter')
