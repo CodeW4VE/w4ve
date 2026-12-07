@@ -23,6 +23,8 @@ import copy
 import enum
 import json
 import re
+import types
+import typing
 
 _MISSING = object()
 
@@ -193,6 +195,22 @@ def _coerce(value, wanted, name):
     """Make a JSON value fit a declared type, or say why it does not."""
     if wanted is None or wanted is type(None):
         return value, ""
+    # Optional[X] / Union[X, Y]: None stays None when allowed, otherwise the
+    # first member it fits. PrimeBackup's `interval: Optional[Duration]` came
+    # back as a bare '1h' and its scheduler died on `.value` (7-dic).
+    if typing.get_origin(wanted) in (typing.Union, types.UnionType):
+        members = typing.get_args(wanted)
+        if value is None:
+            return (None, "") if type(None) in members else (None, "%s cannot be empty" % name)
+        first_error = ""
+        for member in members:
+            if member is type(None):
+                continue
+            got, error = _coerce(value, member, name)
+            if not error:
+                return got, ""
+            first_error = first_error or error
+        return None, first_error
     if isinstance(wanted, type) and issubclass(wanted, Serializable):
         if not isinstance(value, dict):
             return None, "%s should be a block of settings" % name
