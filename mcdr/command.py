@@ -207,6 +207,7 @@ class AbstractNode:
         self._error_handlers = {}        # error type -> (handler, handled)
         self._child_error_handlers = {}
         self._suggester = None
+        self._preconditions = []
 
     # -------------------------------------------------------------- building
 
@@ -241,6 +242,27 @@ class AbstractNode:
     def suggests(self, suggester):
         self._suggester = suggester
         return self
+
+    def precondition(self, precondition):
+        """MCDR 2.14: when it says no, the node is treated as if it did not exist."""
+        self._preconditions.append(precondition)
+        return self
+
+    def _passes_preconditions(self, source, context):
+        return all(_call(p, source, context) for p in getattr(self, "_preconditions", ()))
+
+    # PrimeBackup builds its tree with `add_children_for` and then walks it
+    # with these (found under wings, 7-dic).
+    def has_children(self):
+        return bool(self.children)
+
+    def get_children(self):
+        return list(self.children)
+
+    def print_tree(self, line_writer=print, _depth=0):
+        line_writer("  " * _depth + str(getattr(self, "name", None) or self._literal_name() or type(self).__name__))
+        for child in self.children:
+            child.print_tree(line_writer, _depth + 1)
 
     def suggestions(self, context=None):
         if self._suggester is None:
@@ -304,6 +326,8 @@ class AbstractNode:
         rest = rest.lstrip()
         for child in self.children:
             if not child._could_match(rest):
+                continue
+            if not child._passes_preconditions(source, context):
                 continue
             try:
                 return child._walk(source, rest, context.copy())
