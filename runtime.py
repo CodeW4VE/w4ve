@@ -727,8 +727,16 @@ class Watched:
             time.sleep(1)
             ok, message = self.start()
             self.guardian.log(message)
-        elif self.asked_to_stop or self.state in ("stopping", "killed"):
+        elif self.asked_to_stop or self.state in ("stopping", "killed") or code == 0:
+            # Exit 0 is Minecraft shutting down on purpose (`/stop` in game, or
+            # typed into a console the guardian did not route): a stop, never a
+            # crash for the on-failure policy to restart.
             self._become("stopped", how)
+            if self.name == "server" and getattr(self.guardian, "exit_with_server", False):
+                # What MCDR does and what wings expects from PID 1: the server
+                # is gone, so is the container (found under wings, 7-dic).
+                self.guardian.log("server stopped; --exit-with-server: stopping the guardian too")
+                threading.Thread(target=self.guardian.shutdown, daemon=True).start()
         else:
             self._note_death()
             self._become("crashed", "%s, nobody asked for that" % how)
