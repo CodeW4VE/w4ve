@@ -269,6 +269,11 @@ class RTextMCDRTranslation(RText):
         self.kwargs = kwargs
         self._translator = None
 
+    @property
+    def translation_key(self):
+        """MCDR's name for it. PrimeBackup reads it to ask `has_translation` (7-dic)."""
+        return self.key
+
     def set_translator(self, translator):
         self._translator = translator
         return self
