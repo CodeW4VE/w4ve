@@ -117,3 +117,29 @@ class OptionalFields(unittest.TestCase):
         self.assertIsInstance(job.interval, Duration)
         self.assertEqual(job.interval.value, 7200)
         self.assertIsNone(job.crontab)
+
+
+class BuilderNodeDefinition(unittest.TestCase):
+    """PrimeBackup 1.13: `builder.arg('x', Text).suggests(...)` and `@builder.command(...)` (7-dic)."""
+
+    def test_arg_returns_a_definition_that_chains(self):
+        from mcdr.command import SimpleCommandBuilder, Text, NodeDefinition
+        builder = SimpleCommandBuilder()
+        ran = []
+        builder.command("!!pb make <comment>", lambda src, ctx: ran.append(ctx["comment"]))
+        d = builder.arg("comment", Text).suggests(lambda: ["a", "b"]).requires(lambda: True)
+        self.assertIsInstance(d, NodeDefinition)
+        root = builder.build()[0]
+        self.assertTrue(root.execute("source", "!!pb make hola"))
+        self.assertEqual(ran, ["hola"])
+
+    def test_command_as_decorator(self):
+        from mcdr.command import SimpleCommandBuilder
+        builder = SimpleCommandBuilder()
+
+        @builder.command("!!pb list")
+        def listar(src, ctx):
+            return "ok"
+
+        self.assertEqual(listar("s", {}), "ok")
+        self.assertEqual(len(builder.build()), 1)
