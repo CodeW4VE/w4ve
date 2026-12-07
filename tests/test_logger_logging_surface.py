@@ -143,3 +143,22 @@ class BuilderNodeDefinition(unittest.TestCase):
 
         self.assertEqual(listar("s", {}), "ok")
         self.assertEqual(len(builder.build()), 1)
+
+
+class NodeWalking(unittest.TestCase):
+    def test_children_and_precondition(self):
+        from mcdr.command import Literal
+        ran = []
+        root = Literal("!!pb")
+        hidden = Literal("secret").precondition(lambda src: False).runs(lambda: ran.append("secret"))
+        shown = Literal("list").runs(lambda: ran.append("list"))
+        root.then(hidden).then(shown)
+        self.assertTrue(root.has_children())
+        self.assertEqual(len(root.get_children()), 2)
+        self.assertTrue(root.execute("src", "!!pb list"))
+        with self.assertRaises(Exception):
+            root.execute("src", "!!pb secret")
+        self.assertEqual(ran, ["list"])
+        lines = []
+        root.print_tree(lines.append)
+        self.assertEqual(len(lines), 3)
