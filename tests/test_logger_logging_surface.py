@@ -177,3 +177,19 @@ class PatternLists(unittest.TestCase):
         c = ServerConfig.deserialize({"saved_world_regex": ["Saved the (game|world)"], "names": ["a"]})
         self.assertTrue(c.saved_world_regex[0].fullmatch("Saved the world"))
         self.assertEqual(c.names, ["a"])
+
+
+class RTextListHeader(unittest.TestCase):
+    def test_set_color_on_a_list(self):
+        from mcdr.text import RTextList, RText, RColor
+        line = RTextList("Backup", RText("-", RColor.gray), "#12").set_color(RColor.dark_aqua)
+        self.assertEqual(line.to_plain_text(), "Backup-#12")
+        self.assertEqual(line.to_json_object()[0].get("color"), RColor.dark_aqua)
+        self.assertEqual(RTextList("a", "b").to_json_object()[0], "")
+
+    def test_styled_list_is_not_flattened(self):
+        from mcdr.text import RTextList, RColor
+        inner = RTextList("x").set_color(RColor.red)
+        outer = RTextList("a", inner)
+        self.assertEqual(outer.to_plain_text(), "ax")
+        self.assertEqual(len(outer.children), 2)

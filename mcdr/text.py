@@ -131,6 +131,34 @@ class RTextBase:
         return result
 
 
+def _base_to_colored_text(self):
+    """Console colours are the guardian's job; plugins asking get plain text."""
+    return self.to_plain_text()
+
+
+def _base_to_legacy_text(self):
+    return self.to_plain_text()
+
+
+def _base_from_json_object(data):
+    """Enough of MCDR's: a string, a {"text": ...} object or a list of them."""
+    if isinstance(data, str):
+        return RText(data)
+    if isinstance(data, list):
+        return RTextList(*[_base_from_json_object(x) for x in data])
+    if isinstance(data, dict):
+        text = RText(data.get("text", ""), data.get("color"))
+        for extra in data.get("extra", []) or []:
+            text = RTextList(text, _base_from_json_object(extra))
+        return text
+    return RText(str(data))
+
+
+RTextBase.to_colored_text = _base_to_colored_text
+RTextBase.to_legacy_text = _base_to_legacy_text
+RTextBase.from_json_object = staticmethod(_base_from_json_object)
+
+
 class RText(RTextBase):
     """One piece of text with a colour, some styles and maybe an action."""
 
@@ -212,16 +240,58 @@ class RText(RTextBase):
 
 
 class RTextList(RTextBase):
-    """Several pieces in a row. Plugins build most of their output this way."""
+    """Several pieces in a row. Plugins build most of their output this way.
+
+    Like MCDR's, it has a header: an empty `RText` that carries the colour,
+    styles and events of the whole list and goes first in the JSON.
+    PrimeBackup's `!!pb list` does `RTextList(...).set_color(RColor.dark_aqua)`
+    (found under wings, 7-dic).
+    """
 
     def __init__(self, *children):
         self.children = []
+        self.header = RText("")
+        self.header_empty = True
         for child in children:
             self.append(child)
 
+    def _styled(self):
+        self.header_empty = False
+        return self
+
+    def set_color(self, color):
+        self.header.set_color(color)
+        return self._styled()
+
+    def set_styles(self, styles):
+        self.header.set_styles(styles)
+        return self._styled()
+
+    def set_click_event(self, action, value):
+        self.header.set_click_event(action, value)
+        return self._styled()
+
+    def set_hover_text(self, *args):
+        self.header.set_hover_text(*args)
+        return self._styled()
+
+    c = set_click_event
+    h = set_hover_text
+
+    def set_header_text(self, header_text):
+        self.header = header_text
+        return self._styled()
+
+    def copy(self):
+        clone = RTextList()
+        clone.children = list(self.children)
+        clone.header = self.header.copy() if hasattr(self.header, "copy") else self.header
+        clone.header_empty = self.header_empty
+        return clone
+
     def append(self, *children):
         for child in children:
-            if isinstance(child, RTextList):
+            if isinstance(child, RTextList) and child.header_empty:
                 # Flatten: a nested list renders the same and reads better in
                 # the JSON a server ends up sending.
                 self.children.extend(child.children)
@@ -235,7 +305,8 @@ class RTextList(RTextBase):
     def to_json_object(self):
         # An empty first element is the standard trick to stop Minecraft
         # inheriting the first child's formatting for the whole list.
-        return [""] + [child.to_json_object() for child in self.children]
+        head = "" if self.header_empty else self.header.to_json_object()
+        return [head] + [child.to_json_object() for child in self.children]
 
     def to_plain_text(self):
         return "".join(child.to_plain_text() for child in self.children)
