@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import time
 import unittest
 from pathlib import Path
@@ -46,6 +47,9 @@ def on_info(server, info):
 
 def on_player_joined(server, player, info):
     events.append('joined:' + player)
+
+def on_server_start(server):
+    events.append('start')
 
 def on_server_startup(server):
     events.append('startup')
@@ -146,6 +150,28 @@ class PluginRuntimeTest(unittest.TestCase):
         events = self.module(plugins, "talker").events
         self.assertIn("startup", events)
         self.assertIn("stop", events)
+
+    def test_a_server_started_before_the_plugins_still_starts_for_them(self):
+        """The guardian starts Minecraft first; the plugins must still see it start."""
+        self.plugin("talker.py", TALKER)
+        self.guardian.watched["server"] = types.SimpleNamespace(
+            state="running", ready=None, send=lambda text: (True, "sent"))
+        plugins = self.start()
+        events = self.module(plugins, "talker").events
+        self.assertEqual(1, events.count("start"))
+        self.assertEqual(set(), plugins.host.online_players)
+        plugins.state_changed("server", "running", True)
+        self.settle(plugins)
+        self.assertEqual(1, events.count("start"))
+        self.assertEqual(1, events.count("startup"))
+
+    def test_an_adopted_server_that_is_up_gets_no_fake_start(self):
+        self.plugin("talker.py", TALKER)
+        self.guardian.watched["server"] = types.SimpleNamespace(
+            state="running", ready=True, send=lambda text: (True, "sent"))
+        plugins = self.start()
+        self.assertNotIn("start", self.module(plugins, "talker").events)
+        self.assertIsNone(plugins.host.online_players)
 
     def test_the_stop_event_carries_the_exit_code(self):
         """MCDR hands the exit code over, and plugins declare it as required.

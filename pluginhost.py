@@ -90,6 +90,15 @@ class PluginRuntime:
         # are different things when the server was already running and got
         # adopted.
         self.submit(self.host.dispatch, "on_mcdr_start")
+        # The guardian starts Minecraft BEFORE the plugins (so `on_load` can ask whether the
+        # server runs), so the "starting" state went by before anyone was listening and
+        # `on_server_start` never came: under MCDR it always does, after on_load and before
+        # on_server_startup. Seen on the real `plugins` server (9-dic). A server that is not
+        # ready yet was started just now; one that is ready was adopted and gets no fake start.
+        if proc is not None and getattr(proc, "state", None) in ("starting", "running") \
+                and not getattr(proc, "ready", None):
+            self._last_state = (proc.state, proc.ready)
+            self.submit(self.host.dispatch, "on_server_start")
         # Said from this thread rather than the plugin thread so the count is
         # in the journal before the first plugin line, which is what makes the
         # log readable when a plugin talks during on_load.
