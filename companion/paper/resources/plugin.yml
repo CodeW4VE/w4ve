@@ -1,0 +1,11 @@
+name: w4ve-companion
+version: 1.0.0
+main: xyz.w4ve.companion.W4veCompanion
+api-version: '1.20'
+description: /w4ve in game, for servers run by the W4VE guardian (same as !!w4ve, without the chat)
+author: CodeW4VE
+website: https://docs.w4ve.xyz
+commands:
+  w4ve:
+    description: Manage W4VE and its plugins (same as !!w4ve)
+    usage: /w4ve [status|plugin|permission|refresh|reload all]
