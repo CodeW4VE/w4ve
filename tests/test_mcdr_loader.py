@@ -48,6 +48,14 @@ class ReadingCase(unittest.TestCase):
         plugin = loader.read(path)
         self.assertTrue(any("built at runtime" in p for p in plugin.problems))
 
+    def test_a_file_with_no_metadata_is_named_after_itself_like_mcdr(self):
+        path = self.single("dig.py",
+                           "from mcdreforged.api.all import *\n"
+                           "def on_load(server, old):\n    pass\n")
+        plugin = loader.read(path)
+        self.assertEqual(plugin.id, "dig")
+        self.assertEqual(plugin.problems, [])
+
     def test_a_file_that_does_not_parse(self):
         path = self.single("rota.py", "esto no es python(")
         plugin = loader.read(path)
