@@ -51,3 +51,17 @@ Cada línea, un plugin real negándose. Todo arreglado y con su prueba (`tests/t
 - `w4ve init` copia el `start_command` de MCDR tal cual: la mitigación de Java4Shell (`-XX:-UseBASE64Intrinsics`)
   sobrevive sola.
 - Volver atrás sigue siendo arrancar MCDR otra vez (egg MCDR + imagen MCDR): W4VE no movió ningún archivo suyo.
+
+## 8-dic: repetido con el `plugins` de ese día (`mw_perm_sync`)
+
+El 8-dic el `plugins` real sumó `mw_perm_sync.py` (sube a helper a los Monkeys de Discord y baja a quien dejó de
+serlo). En la copia, con su `members.json` y su `permission.yml` reales:
+
+| | |
+| --- | --- |
+| `mw_perm_sync` | **fallaba**: `server._mcdr_server.permission_manager.get_permission_group_list` es una interna privada de MCDR (no hay API pública para listar un nivel). Subía y nunca bajaba, con traceback cada 30 s. Arreglado en `281176f` (`_mcdr_server.permission_manager` imitado, el resto del núcleo de MCDR no). Probado: `PruebaBanco -> helper, AugmentMendo -> user` escrito en `permission.yml` |
+| `!!pb make` con los niveles nuevos de PB (make 1, back 2, delete 3) | backup #15 en 1,4 s |
+| `command_lock` de MultiRconAPI | ya arreglado el 7-dic; el traceback que queda en `w4ve/logs/guardian.log` es de las 15:55 del 7-dic, no de hoy |
+
+Imágenes reconstruidas con `281176f`: banco (podman) y `luxius/w4ve:mcdr` del docker de producción; las anteriores
+quedan como `*-antes-281176f`.
