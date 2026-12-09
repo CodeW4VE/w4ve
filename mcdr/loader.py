@@ -120,10 +120,9 @@ def read_single_file(path):
             problems.append("PLUGIN_METADATA is built at runtime, so its id "
                             "and version cannot be read without running it")
             break
-    else:
-        problems.append("no PLUGIN_METADATA in it")
-    # A nameless plugin still exists, and calling it by its filename beats
-    # dropping it off the list entirely.
+    # No PLUGIN_METADATA at all is fine: MCDR loads it as the file's name with
+    # a fallback version (a warning in its log, nothing more). MineWave's dig.py
+    # has run that way for years, so it is not a blocker here either.
     return Plugin(path, {"id": Path(path).stem}, "file", problems)
 
 
