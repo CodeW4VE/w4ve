@@ -277,6 +277,9 @@ class Host:
         self._output = on_output or (lambda line: print(line))
         self.loaded = {}                 # id -> LoadedPlugin
         self.problems = []
+        # Who is in game, from the join/left lines. None means "we do not know": a server that was
+        # already running when the guardian adopted it. Only a server we saw start is known empty.
+        self.online_players = None
         self.translations = {}
         # Read from the same `permission.yml` MCDR used, in the same place, so
         # a cutover inherits the staff list instead of asking for it again.
@@ -893,6 +896,9 @@ class Host:
         it in the plugin module, and a callback handed to
         `register_event_listener`.
         """
+        if event == "on_server_start":
+            # A server starting has nobody in it yet.
+            self.online_players = set()
         for entry in list(self.loaded.values()):
             handler = entry.handler(event)
             if handler:
@@ -913,6 +919,11 @@ class Host:
         moved = player_event(info)
         if moved:
             what, player = moved
+            if self.online_players is not None:
+                if what == "joined":
+                    self.online_players.add(player)
+                else:
+                    self.online_players.discard(player)
             if what == "joined":
                 self.dispatch("on_player_joined", player, info)
             else:
@@ -961,6 +972,11 @@ class Host:
         return ok
 
     def tellraw(self, target, text):
+        if target == "@a" and self.online_players is not None and not self.online_players:
+            # Nobody to hear it. Sent anyway, Minecraft answers "No player was found" in the log,
+            # once per message: ChatBridge relaying the other servers' chat to an empty `plugins`
+            # left 85 of those in 17 minutes (9-dic). MCDR hid them by sending through RCON.
+            return True
         payload = RTextBase.from_any(text).to_json_str()
         return self.send_to_server("tellraw %s %s" % (target, payload))
 
