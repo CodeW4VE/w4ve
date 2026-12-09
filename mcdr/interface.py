@@ -40,8 +40,54 @@ class PermissionLevel:
         return cls.USER
 
 
+class _PermissionManagerView:
+    """MCDR's `PermissionManager`, the part plugins reach for through `server._mcdr_server`.
+
+    That attribute is MCDR's private core, not its API, but MCDR has no public way to list everybody at one level,
+    so plugins that need it go in through the back door. MineWave's own `mw_perm_sync` (8-dic) does
+    `server._mcdr_server.permission_manager.get_permission_group_list(HELPER)` to find helpers who stopped being
+    Monkeys. Without this it promoted people and never demoted anybody, with a traceback every 30 seconds
+    (found under wings with a copy of the plugins server). Same names and answers as MCDR's; the rest of MCDR's
+    core is not imitated, and asking for it still raises AttributeError.
+    """
+
+    def __init__(self, host):
+        self._host = host
+
+    def get_permission_group_list(self, value):
+        from mcdr.permission import level_from
+
+        return list(self._host.permissions.players(level_from(value)))
+
+    def get_player_permission_level(self, player, auto_add=True):
+        return self._host.permissions.level_of(player)
+
+    def set_permission_level(self, player, value):
+        return self._host.set_permission(player, value)
+
+    def get_default_permission_level(self):
+        return self._host.permissions.default_level
+
+    def reload_permission_file(self):
+        return self._host.reload_permissions()
+
+
+class _McdrServerView:
+    """Just enough of MCDR's `MCDReforgedServer` for `server._mcdr_server.permission_manager`."""
+
+    def __init__(self, host):
+        self.permission_manager = _PermissionManagerView(host)
+
+
 class ServerInterface:
     """What a plugin holds. One per host, shared by every plugin."""
+
+    @property
+    def _mcdr_server(self):
+        view = self.__dict__.get("_mcdr_server_view")
+        if view is None:
+            view = self.__dict__["_mcdr_server_view"] = _McdrServerView(self._host)
+        return view
 
     # Set by the host when it installs the module. Plugins reach for it from
     # code that was never handed an interface: DigAll's `tr()` helper does it
