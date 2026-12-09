@@ -72,6 +72,11 @@ class Builtins:
         line = (line or "").strip()
         if not line:
             return False
+        head, _, rest = line.partition(" ")
+        if head.lower() == "!!w4ve" and head != "!!w4ve":
+            # People type the name the way they see it written. MCDR's own root was
+            # upper case, so muscle memory goes both ways.
+            line = "!!w4ve" + (" " + rest if rest else "")
         for root in self.roots:
             if not root._could_match(line):
                 continue

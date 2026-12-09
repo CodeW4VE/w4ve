@@ -84,12 +84,12 @@ class FakeRcon(threading.Thread):
                     # detail everybody gets wrong the first time.
                     self._write(conn, packet_id if authed else -1,
                                 AUTH_RESPONSE, "")
+                elif kind not in (AUTH, COMMAND):
+                    # What vanilla's RconClient does with a type it does not know.
+                    self._write(conn, packet_id, RESPONSE, "Unknown request %x" % kind)
                 elif kind == COMMAND:
                     if not authed:
                         self._write(conn, -1, RESPONSE, "")
-                        continue
-                    if body == "":
-                        self._write(conn, packet_id, RESPONSE, "")
                         continue
                     self.seen.append(body)
                     answer = self.answers.get(body, "Unknown command")

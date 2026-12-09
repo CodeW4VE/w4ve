@@ -24,6 +24,8 @@ AUTH = 3
 AUTH_RESPONSE = 2
 COMMAND = 2
 RESPONSE = 0
+# Any type the server does not handle; vanilla answers it with "Unknown request 64".
+SENTINEL = 100
 
 # Packets carry a 4 byte length, and Minecraft refuses anything much over this.
 MAX_PACKET = 4096
@@ -104,7 +106,10 @@ class Rcon:
             raise RconError("command is too long for RCON (%d characters)"
                             % len(text))
         wanted = self._send(COMMAND, text)
-        sentinel = self._send(COMMAND, "")
+        # Not an empty command: Paper logs "Unexpected exception while parsing console command"
+        # with a stack trace for each one (9-dic, real Paper 1.21.1). A packet of an unknown type is
+        # answered with "Unknown request" under its id and runs nothing.
+        sentinel = self._send(SENTINEL, "")
         chunks = []
         while True:
             packet_id, _, body = self._read_packet()

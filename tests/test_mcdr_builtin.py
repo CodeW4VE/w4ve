@@ -95,6 +95,12 @@ class BuiltinTest(unittest.TestCase):
         self.assertTrue(claimed)
         self.assertTrue(any("1 loaded" in line for line in said), said)
 
+    def test_the_name_in_capitals_is_the_same_command(self):
+        for line in ("!!W4VE status", "!!W4ve status"):
+            claimed, said = self.say(self.console, line)
+            self.assertTrue(claimed, line)
+            self.assertTrue(any("1 loaded" in text for text in said), said)
+
     def test_mcdr_is_not_a_command_here(self):
         """The user decided against keeping the old name. It manages nothing.
 
