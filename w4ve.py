@@ -6723,8 +6723,12 @@ def cmd_run(args, index):
             if line.strip().startswith("!!"):
                 claimed, lines = guardian.plugins_console(line)
                 if claimed:
-                    for answer in lines:
-                        say(answer)
+                    # With the echo on, every answer already reached this console through the
+                    # plugin host's broadcast; printing `lines` again showed everything twice
+                    # (seen on the real `plugins` server under wings, 9-dic).
+                    if not guardian.echo:
+                        for answer in lines:
+                            say(answer)
                     continue
             proc = guardian.watched.get("server")
             if proc:

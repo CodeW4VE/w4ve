@@ -406,6 +406,20 @@ class HostCase(unittest.TestCase):
 
 class InfoCase(unittest.TestCase):
 
+    def test_the_companion_line_is_the_player_typing_it(self):
+        info = parse_server_line(
+            "[19:30:01 INFO]: [w4ve-companion] <TVTvirus> !!w4ve status")
+        self.assertTrue(info.is_player and info.is_user)
+        self.assertEqual(info.player, "TVTvirus")
+        self.assertEqual(info.content, "!!w4ve status")
+
+    def test_say_cannot_forge_the_companion(self):
+        # `/say` by an op called W4VE prints `[W4VE] ...`; no name can hold the hyphen.
+        for line in ("[19:30:01 INFO]: [W4VE] <TVTvirus> !!w4ve status",
+                     "[19:30:01 INFO]: [w4ve-companion] <TVTvirus> hello",
+                     "[19:30:01 INFO]: [w4ve-companion] <Bad-Name> !!w4ve status"):
+            self.assertFalse(parse_server_line(line).is_user, line)
+
     def test_a_player_talking(self):
         info = parse_server_line(
             "[14:32:10] [Server thread/INFO]: <TVTvirus> hello there")

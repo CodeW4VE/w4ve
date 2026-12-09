@@ -37,6 +37,13 @@ class ProtocolCase(unittest.TestCase):
         self.assertIn("TVTvirus", answer)
         self.assertEqual(self.server.seen, ["list"])
 
+    def test_the_end_marker_is_not_an_empty_command(self):
+        """Paper logs a WARN with a stack trace for every empty command it is sent."""
+        with rcon.Rcon("127.0.0.1", self.server.port, "hunter2") as console:
+            console.command("list")
+            console.command("long")
+        self.assertEqual(self.server.seen, ["list", "long"])
+
     def test_an_answer_too_long_for_one_packet(self):
         """Long replies arrive split, with nothing marking the end of them."""
         with rcon.Rcon("127.0.0.1", self.server.port, "hunter2") as console:

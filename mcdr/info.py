@@ -28,6 +28,12 @@ BUKKIT = re.compile(
 # `<TVTvirus> hello`, which is what a player saying something looks like.
 CHAT = re.compile(r"^<(?P<player>[^>]+)> (?P<message>.*)$")
 
+# `[w4ve-companion] <TVTvirus> !!w4ve status`: what the companion plugin logs when a player
+# runs `/w4ve status`. Treated as that player typing the `!!` line, without it going to public
+# chat. The hyphen is the point: no Minecraft name has one, so `/say` cannot forge the prefix
+# the way a player called "W4VE" could forge `[W4VE]`. Only `!!` lines, nothing else.
+COMPANION = re.compile(r"^\[w4ve-companion\] <(?P<player>[A-Za-z0-9_]{1,16})> (?P<message>!!.*)$")
+
 # `TVTvirus joined the game`, and the same with a login address in front.
 # Only ever matched against a line the *server* wrote: a player typing "X
 # joined the game" in chat arrives with `player` already set, so it cannot
@@ -117,7 +123,7 @@ def parse_server_line(line):
     groups = match.groupdict()
     content = groups["content"]
     player = None
-    said = CHAT.match(content)
+    said = CHAT.match(content) or COMPANION.match(content)
     if said:
         player = said.group("player")
         content = said.group("message")
