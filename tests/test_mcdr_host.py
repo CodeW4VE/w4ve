@@ -208,6 +208,25 @@ class HostCase(unittest.TestCase):
         host.dispatch("on_player_joined", "Karla", parse_server_line(""))
         self.assertIn("welcome Karla", self.server.sent[-1])
 
+    def test_saying_to_an_empty_server_sends_nothing(self):
+        host = self.host()
+        host.dispatch("on_server_start")
+        host.tellraw("@a", "anyone?")
+        self.assertFalse(any(line.startswith("tellraw @a") for line in self.server.sent))
+        host.feed_line("[19:30:00 INFO]: Karla joined the game")
+        host.tellraw("@a", "hi Karla")
+        self.assertTrue(any("hi Karla" in line for line in self.server.sent))
+        host.feed_line("[19:31:00 INFO]: Karla left the game")
+        mark = len(self.server.sent)
+        host.tellraw("@a", "gone")
+        self.assertEqual(self.server.sent[mark:], [])
+
+    def test_an_adopted_server_is_not_assumed_empty(self):
+        # No start seen: somebody may be in game, so it still goes out.
+        host = self.host()
+        host.tellraw("@a", "maybe")
+        self.assertTrue(any("maybe" in line for line in self.server.sent))
+
     def test_unloading_tells_the_plugin(self):
         host = self.host()
         host.unload_all()
