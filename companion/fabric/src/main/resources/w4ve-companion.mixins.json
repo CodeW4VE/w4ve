@@ -1,0 +1,11 @@
+{
+	"required": true,
+	"package": "xyz.w4ve.companion.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"CommandSourceStackAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
