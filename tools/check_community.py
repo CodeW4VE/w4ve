@@ -131,7 +131,7 @@ def main():
     spec = importlib.util.spec_from_file_location("qa_install", INPUTS / "install.py")
     installer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(installer)
-    archive = INPUTS / "w4ve-0.6.0.tar.gz"
+    archive = INPUTS / "w4ve-1.0.0.tar.gz"
     version, _, _ = installer.read_archive(archive)
     installer.install(archive, ROOT / "runtime", ROOT / "bin")
     release = ROOT / "runtime/releases" / version
