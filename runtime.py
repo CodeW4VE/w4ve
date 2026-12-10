@@ -931,6 +931,11 @@ class Guardian:
         self.event_services = set()
         self.game_bridge = None
         self._source_check_at = 0
+        # Who is on the server, read off its console (mcdr.info.PlayerTracker),
+        # and this server's link to its community's hub, if `w4ve join` made one.
+        self.roster = None
+        self.roster_lock = threading.Lock()
+        self.community = None
 
     # ------------------------------------------------------------------ setup
 
@@ -1464,6 +1469,8 @@ class Guardian:
         self.plugins = None
 
     def feed_plugins(self, name, line):
+        if name == "server":
+            self._track_players(line)
         if self.plugins is not None:
             self.plugins.feed(name, line)
         if self.workers is not None and name == "server":
@@ -1471,7 +1478,70 @@ class Guardian:
             # this is the thread that also learns when Minecraft dies.
             self.workers.console_line(line)
 
+    def _track_players(self, line):
+        try:
+            from mcdr.info import PlayerTracker, parse_server_line
+        except ImportError:
+            return
+        with self.roster_lock:
+            if self.roster is None:
+                self.roster = PlayerTracker()
+            try:
+                self.roster.feed(parse_server_line(line))
+            except Exception:                 # noqa: BLE001 - a line must never stop the reader
+                pass
+
+    def online_players(self):
+        """Who is on the server now, or None if it is not running."""
+        proc = self.watched.get("server")
+        if proc is None or proc.state != "running":
+            return None
+        with self.roster_lock:
+            return self.roster.players() if self.roster is not None else []
+
+    def start_community(self):
+        """Tell the community's hub who is here, if this server joined one."""
+        proc = self.watched.get("server")
+        if self.community is not None or proc is None:
+            return
+        try:
+            from community import CommunityLink
+        except ImportError:
+            return
+        link = CommunityLink.for_game_dir(proc.cwd, self.online_players, log=self.log)
+        if link is None:
+            return
+        self._seed_roster(proc)
+        self.community = link
+        link.start()
+        self.log("community: telling %s who is on this server" % link.hub)
+
+    def _seed_roster(self, proc):
+        """A server this guardian adopted already running has players it never saw log in."""
+        with self.roster_lock:
+            if self.roster is not None and self.roster.online:
+                return
+        try:
+            console, _why = proc.rcon()
+            if console is None:
+                return
+            try:
+                answer = console.command("list")
+            finally:
+                console.close()
+        except Exception:                     # noqa: BLE001 - only a head start
+            return
+        from mcdr.info import PlayerTracker
+        with self.roster_lock:
+            if self.roster is None:
+                self.roster = PlayerTracker()
+            self.roster.seed_from_list(answer)
+
     def plugins_state(self, name, state, ready, exit_code=None):
+        if name == "server" and state != "running" and state != "starting":
+            with self.roster_lock:
+                if self.roster is not None:
+                    self.roster.reset()
         if self.plugins is not None:
             self.plugins.state_changed(name, state, ready, exit_code)
 
@@ -1657,6 +1727,8 @@ class Guardian:
         if self.stopping.is_set():
             return
         self.log("guardian shutting down")
+        if self.community is not None:
+            self.community.stop()
         # Plugins first: `on_unload` is where a plugin saves what it was
         # keeping, and it is worth having a server to talk to while it does.
         self.stop_plugins()
@@ -1747,6 +1819,7 @@ class Guardian:
         # is easier to give once it is.
         self.start_plugins()
         self.start_workers()
+        self.start_community()
 
         while not self.stopping.is_set():
             if self.game_bridge and time.monotonic() >= self._source_check_at:

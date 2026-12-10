@@ -26,6 +26,7 @@ Standard library only, Python 3.9, same rules as the rest.
 import json
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -764,11 +765,39 @@ class WorkerHost:
             return self._to_server(text)
         if method == "plugins":
             return [w.status() for w in self.workers.values()]
+        if method == "players":
+            # Who is on this server, from its console: name, uuid ("" if the
+            # console never said it) and bot (Carpet's fake players). None
+            # while the server is not running.
+            if self.guardian is None:
+                return None
+            return self.guardian.online_players()
+        if method == "community":
+            # Every server of this one's community and who is on each, from
+            # the hub. None when this server is in no community (`w4ve join`).
+            link = getattr(self.guardian, "community", None)
+            if link is None:
+                return None
+            from community import CommunityError
+            try:
+                return link.board()
+            except CommunityError as exc:
+                raise WorkerError("the community's hub did not answer: %s" % exc)
         raise WorkerError("no such method: %s" % method)
 
     def say(self, plugin_id, text, player=None):
+        """Plain text, or a Minecraft text component (dict or list) for colour,
+        hover and click: that one goes out as tellraw, to `player` or everybody."""
         if not text:
             return False
+        if player is not None and not re.fullmatch(r"[A-Za-z0-9_.*-]{1,32}", str(player)):
+            return False
+        if isinstance(text, (dict, list)):
+            payload = json.dumps(text, ensure_ascii=False, separators=(",", ":"))
+            if len(payload) > 32000:
+                self.log(plugin_id, "warning", "say: text too long, not sent")
+                return False
+            return self._to_server("tellraw %s %s" % (player or "@a", payload))
         if player:
             payload = json.dumps({"text": str(text)})
             return self._to_server("tellraw %s %s" % (player, payload))
