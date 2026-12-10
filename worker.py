@@ -599,7 +599,7 @@ class Worker:
         }
 
 
-def named_events(line):
+def named_events(line, tracker=None):
     """The events a console line means, beyond being a console line.
 
     Parsing is borrowed from the MCDR compatibility layer rather than written
@@ -620,7 +620,7 @@ def named_events(line):
     if info.player is not None and info.content:
         out.append(("player_said", {"player": info.player,
                                     "message": info.content}))
-    found = player_event(info)
+    found = tracker.feed(info) if tracker is not None else player_event(info)
     if found:
         what, who = found
         out.append(("player_%s" % what, {"player": who}))
@@ -705,7 +705,13 @@ class WorkerHost:
         them write it wrong, and none of them get the subtlety below right.
         """
         self.dispatch("console", {"line": line})
-        for event, payload in named_events(line):
+        if getattr(self, "_players", None) is None:
+            try:
+                from mcdr.info import PlayerTracker
+                self._players = PlayerTracker()
+            except ImportError:
+                self._players = None
+        for event, payload in named_events(line, self._players):
             self.dispatch(event, payload)
 
     def command(self, text, source="console"):

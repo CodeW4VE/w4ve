@@ -33,7 +33,7 @@ from mcdr.command import (AbstractNode, CommandError, CommandContext,  # noqa: F
                           UnknownArgument, UnknownCommand, UnknownRootArgument)
 from mcdr.event import (LiteralEvent, MCDREvent, MCDRPluginEvents,
                         PluginEvent, name_of as event_name)
-from mcdr.info import Info, parse_server_line, player_event
+from mcdr.info import Info, PlayerTracker, parse_server_line, player_event
 from mcdr.interface import PermissionLevel, PluginServerInterface, ServerInterface
 from mcdr.misc import (FunctionThread, SyncStdoutStreamHandler, Version,
                        VersionRequirement, event_listener, new_thread)
@@ -939,7 +939,9 @@ class Host:
         """
         info = parse_server_line(line)
         self.dispatch("on_info", info)
-        moved = player_event(info)
+        if getattr(self, "_players", None) is None:
+            self._players = PlayerTracker()
+        moved = self._players.feed(info)
         if moved:
             what, player = moved
             if self.online_players is not None:
