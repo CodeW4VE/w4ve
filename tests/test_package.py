@@ -66,6 +66,15 @@ class PackCase(unittest.TestCase):
             self.assertIn("w4ve.json", archive.namelist())
             self.assertIn("mod/demo-1.0.0+1.21.jar", archive.namelist())
 
+    def test_a_piece_that_is_its_own_repository_leaves_git_out(self):
+        folder = build(self.tmp / "src", manifest(),
+                       [("mod/demo-1.0.0+1.21.jar", "jar"), (".git/HEAD", "ref"),
+                        (".gitignore", "x"), ("mod/.cache/y", "y"), ("README.md", "hi")])
+        target, _ = package.pack(folder, self.tmp)
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(sorted(archive.namelist()),
+                             ["README.md", "mod/demo-1.0.0+1.21.jar", "w4ve.json"])
+
     def test_required_server_mod_rejects_an_unsupported_minecraft(self):
         data = manifest()
         data["components"][0]["required"] = True

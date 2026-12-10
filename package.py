@@ -28,9 +28,7 @@ import piecesettings
 
 SCHEMA = 1
 
-# What a component can be. `plugin` is declared by the format and refused by
-# this implementation on purpose: the native plugin platform does not exist
-# yet, and accepting one would mean installing code nothing can run.
+# What a component can be, and the folder each kind lands in by default.
 KINDS = {
     "mod": "mods",
     "config": "config",
@@ -532,7 +530,11 @@ def pack(folder, out_dir=None):
     target = out_dir / ("%s-%s.w4ve" % (manifest.id, manifest.version))
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(folder.rglob("*")):
-            if path.is_dir() or "__pycache__" in path.parts:
+            relative = path.relative_to(folder).parts
+            # A piece is often its own git repository: .git, .github and an
+            # editor's folder are not part of what gets installed.
+            if path.is_dir() or "__pycache__" in relative \
+                    or any(part.startswith(".") for part in relative):
                 continue
             archive.write(path, path.relative_to(folder).as_posix())
     return target, manifest
