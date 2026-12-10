@@ -82,9 +82,20 @@ respuesta.
 | `command` | al arrancar, para registrar | `name`, `help`, `permission` |
 | `ready` | cuando ha terminado de arrancar | (ninguno) |
 | `log` | cuando quiera | `level`, `message` |
-| `say` | decir algo en el juego | `text`, `player` (opcional) |
+| `say` | decir algo en el juego | `text` (string, o componente JSON de texto de Minecraft: objeto o lista, va por `tellraw`), `player` (opcional) |
 | `call` | pedir algo al núcleo | `method`, `params` |
 | `result` | respuesta a un `event` o `invoke` | `id`, `ok`, `value` |
+
+Lo que un `call` puede pedir (`worker.py`, `WorkerHost.call`; un método que no
+está en la lista es un error, no un comportamiento desconocido):
+
+| `method` | Devuelve |
+| --- | --- |
+| `server_status` | `running`, `ready` |
+| `execute` | si el comando llegó a la consola (no su salida) |
+| `plugins` | los plugins nativos de este server |
+| `players` | quién está en este server, leído de la consola: `name`, `uuid` (vacío si la consola no lo dijo) y `bot` (los fake players de Carpet entran desde `local`); `null` si el server no corre |
+| `community` | el tablero de la comunidad desde el hub (`you` y `servers`, cada uno con `players` o `null` si el hub no supo de él hace rato); `null` si este server no está en una comunidad |
 
 ### Del núcleo al plugin
 

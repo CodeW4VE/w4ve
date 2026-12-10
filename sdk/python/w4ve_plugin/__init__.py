@@ -99,8 +99,15 @@ class Plugin:
         sys.stderr.flush()
 
     def say(self, text, player=None):
-        """Put a line in front of everybody in the game, or one player."""
-        self._send({"type": "say", "text": str(text), "player": player})
+        """Put a line in front of everybody in the game, or one player.
+
+        `text` is a string, or a Minecraft text component (a dict or a list of
+        them, the JSON `tellraw` takes) when it needs colour, hover or click:
+        `{"text": "smp", "color": "red", "clickEvent": {...}}`.
+        """
+        if not isinstance(text, (dict, list)):
+            text = str(text)
+        self._send({"type": "say", "text": text, "player": player})
 
     def execute(self, command):
         """Run something on the server console. Waits for the core to confirm."""
@@ -113,6 +120,25 @@ class Plugin:
     def plugins(self):
         """What other native plugins are loaded here."""
         return self._call("plugins", {})
+
+    def players(self):
+        """Who is on this server: `[{"name", "uuid", "bot"}]`, None if it is not running.
+
+        Read off the console as players log in; `bot` is a Carpet fake player
+        (they log in from `local`), whatever it is called. `uuid` is "" when
+        the console never printed it, which is the case for bots.
+        """
+        return self._call("players", {})
+
+    def community(self):
+        """Every server of this one's community and who is on each, or None.
+
+        `{"you": instance, "servers": [{"instance", "name", "color", "label",
+        "players"}]}` where `players` is a list like `players()` gives, or None
+        for a server the hub has not heard from lately (unknown, not empty).
+        None altogether when this server joined no community (`w4ve join`).
+        """
+        return self._call("community", {})
 
     # --------------------------------------------------------------- inside
 

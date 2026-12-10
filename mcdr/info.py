@@ -124,6 +124,22 @@ class PlayerTracker:
             return "left", name
         return None
 
+    LIST = re.compile(r"There are \d+ of a max(?: of)? \d+ players online:(?P<names>.*)", re.S)
+
+    def seed_from_list(self, answer):
+        """Fill an empty tracker from what `list` answered (a guardian that took
+        over a running server never saw those logins). Who is a bot is then a
+        guess by name; it becomes exact the next time they log in. True if seeded."""
+        match = self.LIST.search(answer or "")
+        if self.online or match is None:
+            return False
+        names = match.group("names").split("There are ", 1)[0]
+        for name in (n.strip() for n in names.split(",")):
+            if re.fullmatch(r"[A-Za-z0-9_.*-]{1,32}", name):
+                bot = bool(re.search(r"^bot_|_bot$", name, re.I))
+                self.online[name] = {"name": name, "uuid": "", "bot": bot}
+        return True
+
     def players(self):
         """Everybody on the server now, sorted by name."""
         return [dict(self.online[name]) for name in sorted(self.online, key=str.lower)]
