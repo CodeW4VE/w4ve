@@ -261,6 +261,15 @@ class ImportPathTest(unittest.TestCase):
         from mcdreforged.command.command_source import (  # noqa: F401
             CommandSource, ConsoleCommandSource, PlayerCommandSource)
 
+    def test_command_builder_util_splits_like_mcdr(self):
+        # StatsHelper's quick scoreboard node does exactly this.
+        from mcdreforged.api.command import command_builder_util as cbu
+
+        self.assertEqual("custom", cbu.get_element("custom play_time -bot"))
+        self.assertEqual("play_time", cbu.get_element("play_time"))
+        self.assertEqual("play_time -bot", cbu.remove_divider_prefix("  play_time -bot"))
+        self.assertEqual("", cbu.get_element(""))
+
     def test_utils_carries_the_serializer_helpers(self):
         from mcdreforged.api.utils import deserialize, serialize  # noqa: F401
         from mcdreforged.utils.serializer import Serializable  # noqa: F401
