@@ -67,6 +67,24 @@ MCDR_EVENT_NAMES = frozenset(
 CLAIMED_MCDR_VERSION = "2.15.5"
 
 
+
+def command_builder_util():
+    """MCDR's `command_builder_utils`, the part plugins call: split off the
+    first word of what is left of a command, and drop the spaces before it."""
+    module = types.ModuleType("mcdreforged.command.builder.command_builder_utils")
+    module.DIVIDER = " "
+
+    def get_element(text):
+        pos = text.find(" ")
+        return text if pos == -1 else text[:pos]
+
+    def remove_divider_prefix(text):
+        return text.lstrip(" ")
+
+    module.get_element = get_element
+    module.remove_divider_prefix = remove_divider_prefix
+    return module
+
 class Logger:
     """What `server.logger` is. Named, so an operator knows who said it.
 
@@ -359,6 +377,11 @@ class Host:
             # ChatBridge swaps this handler into its own logger so its lines
             # do not land in the middle of the server's.
             "SyncStdoutStreamHandler": SyncStdoutStreamHandler,
+            # StatsHelper's own argument node splits its text with this
+            # (`from mcdreforged.api.command import *`, then
+            # `command_builder_util.get_element(text)`): found on MineWave's
+            # smp, 10-dic, as a NameError on `!!stats rank`.
+            "command_builder_util": command_builder_util(),
         }
         # The command tree, which is the half of the API plugins build their
         # commands out of. Imported here rather than at the top so the module
