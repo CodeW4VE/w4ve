@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://github.com/CodeW4VE/w4ve/releases/latest/download/get.sh | sh
 #
-# It downloads the newest release (or W4VE_VERSION=0.6.0 for a given one),
+# It downloads the newest release (or W4VE_VERSION=1.0.0 for a given one),
 # checks its SHA256, and hands it to install.py, which checks every file in
 # it again. It installs for this user only, needs no root, and touches
 # nothing outside ~/.local unless W4VE_PREFIX / W4VE_BIN say otherwise.

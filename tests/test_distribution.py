@@ -18,6 +18,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DistributionTests(unittest.TestCase):
+    def test_every_module_of_the_runtime_ships(self):
+        # community.py was left out once: a git checkout had it, the release
+        # would not have, and only people installing with get.sh would notice.
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import build_distribution
+        loose = {p.name for p in ROOT.glob('*.py')} - {'install.py'}
+        self.assertEqual(loose - set(build_distribution.MODULES), set())
+
     def test_rollback_still_accepts_a_legacy_release_without_terminalui(self):
         release = self.prefix / 'releases/0.0.1'
         files = {name: b'# legacy fixture\n' for name in install.REQUIRED}
