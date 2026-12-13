@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from mcdr.host import Host  # noqa: E402
-from mcdr.info import parse_server_line  # noqa: E402
+from mcdr.info import parse_server_line, player_event  # noqa: E402
 
 PLUGIN = '''
 from mcdreforged.api.all import *
@@ -220,6 +220,18 @@ class HostCase(unittest.TestCase):
         mark = len(self.server.sent)
         host.tellraw("@a", "gone")
         self.assertEqual(self.server.sent[mark:], [])
+
+    def test_a_paper_join_with_colour_codes_still_counts(self):
+        # Paper colours the display name: before the cleaning, this join was
+        # never seen and `plugins` dropped all relayed chat (9-dic to 13-dic).
+        host = self.host()
+        host.dispatch("on_server_start")
+        host.feed_line("[04:48:22 INFO]: \x1b[91mTVTvirus\x1b[93m joined the game\x1b[0m")
+        host.tellraw("@a", "hi from smp")
+        self.assertTrue(any("hi from smp" in line for line in self.server.sent))
+        info = parse_server_line("[04:48:22 INFO]: \x1b[93mkades_ left the game\x1b[0m")
+        self.assertEqual(player_event(info), ("left", "kades_"))
+        self.assertIn("\x1b", info.raw_content)
 
     def test_an_adopted_server_is_not_assumed_empty(self):
         # No start seen: somebody may be in game, so it still goes out.

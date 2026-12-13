@@ -25,6 +25,13 @@ BUKKIT = re.compile(
     r"^\[(?P<hour>\d+):(?P<min>\d+):(?P<sec>\d+) (?P<level>[A-Z]+)\]: "
     r"(?P<content>.*)$")
 
+# Terminal colour codes. Paper writes them around a player's display name, so a
+# join reaches the console as `\x1b[91mTVTvirus\x1b[93m joined the game\x1b[0m`.
+# MCDR cleans them before reading the line; without that the join was never
+# seen, the server looked empty forever and every `tellraw @a` was dropped
+# (`plugins` stopped showing the other servers' chat on 9-dic).
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
 # `<TVTvirus> hello`, which is what a player saying something looks like.
 CHAT = re.compile(r"^<(?P<player>[^>]+)> (?P<message>.*)$")
 
@@ -205,11 +212,13 @@ def parse_console(text):
 
 def parse_server_line(line):
     """One line of server output, whatever flavour wrote it."""
+    raw = line
+    line = ANSI.sub("", line)
     match = VANILLA.match(line) or BUKKIT.match(line)
     if not match:
         # Output that does not look like a log line is still output: give the
         # plugin the whole thing rather than nothing.
-        return Info(raw=line, content=line)
+        return Info(raw=raw, content=line)
     groups = match.groupdict()
     content = groups["content"]
     player = None
@@ -217,6 +226,6 @@ def parse_server_line(line):
     if said:
         player = said.group("player")
         content = said.group("message")
-    return Info(raw=line, content=content, player=player,
+    return Info(raw=raw, content=content, player=player,
                 hour=int(groups["hour"]), minute=int(groups["min"]),
                 second=int(groups["sec"]), logging_level=groups["level"])
