@@ -1034,12 +1034,17 @@ class Host:
     def start_server(self):
         return self.server.start()[0] if self.server else False
 
-    def stop_server(self):
-        return self.server.stop()[0] if self.server else False
+    def stop_server(self, keep_guardian=True):
+        """MCDR's `stop()`: the server goes, the guardian stays (`stop_exit()` passes False)."""
+        if not self.server:
+            return False
+        self.server.keep_guardian = keep_guardian
+        return self.server.stop()[0]
 
     def restart_server(self):
         if not self.server:
             return False
+        self.server.keep_guardian = True
         self.server.stop()
         return self.server.start()[0]
 

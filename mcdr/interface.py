@@ -157,7 +157,7 @@ class ServerInterface:
         return self._host.stop_server()
 
     def stop_exit(self):
-        return self._host.stop_server()
+        return self._host.stop_server(keep_guardian=False)
 
     def restart(self):
         return self._host.restart_server()

@@ -253,6 +253,12 @@ class Watched:
         # of: a straight list, resolved in the order things were declared.
         self.after = [str(name) for name in (after or [])]
         self.asked_to_come_back = False
+        # A plugin stopped the server and means to bring it back (PrimeBackup's
+        # `!!pb back` stops, restores and starts). MCDR's `stop()` leaves MCDR
+        # running for that; under --exit-with-server the guardian would take
+        # the container down in the middle of it (found restoring Fran's
+        # server, 14-dic). `stop_exit()` is the stop that ends everything.
+        self.keep_guardian = False
 
         # The console, kept apart from the Popen object on purpose. A guardian
         # that inherited this server from another one has the two ends of its
@@ -323,6 +329,7 @@ class Watched:
             if alive(self.pid, self.starttime):
                 return False, "%s is already running (pid %s)" % (self.name, self.pid)
             self.asked_to_stop = False
+            self.keep_guardian = False
             self.exit_code = None
             self.ready = None
             self._become("starting", "start requested")
@@ -732,7 +739,9 @@ class Watched:
             # typed into a console the guardian did not route): a stop, never a
             # crash for the on-failure policy to restart.
             self._become("stopped", how)
-            if self.name == "server" and getattr(self.guardian, "exit_with_server", False):
+            if self.name == "server" and getattr(self.guardian, "exit_with_server", False) and self.keep_guardian:
+                self.guardian.log("server stopped by a plugin that will start it again; the guardian stays up")
+            elif self.name == "server" and getattr(self.guardian, "exit_with_server", False):
                 # What MCDR does and what wings expects from PID 1: the server
                 # is gone, so is the container (found under wings, 7-dic).
                 self.guardian.log("server stopped; --exit-with-server: stopping the guardian too")

@@ -65,5 +65,57 @@ class CrashRecoveryTests(unittest.TestCase):
         self.assertEqual(process.state, 'stopped')
 
 
+class PluginStopUnderWingsTests(unittest.TestCase):
+    """`!!pb back` under --exit-with-server: stop, restore, start, and the container stays (14-dic)."""
+
+    def _reap_clean_exit(self, keep_guardian):
+        guardian = mock.Mock()
+        guardian.exit_with_server = True
+        process = runtime.Watched('server', ['java'], '.', guardian, restart='on-failure')
+        process.proc = mock.Mock()
+        process.proc.wait.return_value = 0
+        process.asked_to_stop = True
+        process.keep_guardian = keep_guardian
+        with mock.patch.object(runtime.threading, 'Thread') as thread:
+            process._reap()
+        self.assertEqual(process.state, 'stopped')
+        return guardian, thread
+
+    def test_a_plugin_stop_keeps_the_guardian(self):
+        guardian, thread = self._reap_clean_exit(keep_guardian=True)
+        thread.assert_not_called()
+        self.assertTrue(any('stays up' in str(c) for c in guardian.log.call_args_list))
+
+    def test_any_other_stop_still_takes_the_guardian_down(self):
+        guardian, thread = self._reap_clean_exit(keep_guardian=False)
+        thread.assert_called_once()
+        self.assertIs(thread.call_args.kwargs['target'], guardian.shutdown)
+
+    def test_starting_again_forgets_the_plugin_stop(self):
+        guardian = mock.Mock()
+        guardian.prepare_game_source.side_effect = RuntimeError('stop here, the flags are already set')
+        process = runtime.Watched('server', ['java'], '.', guardian, restart='never')
+        process.keep_guardian = True
+        with mock.patch.object(runtime, 'alive', return_value=False), self.assertRaises(RuntimeError):
+            process.start()
+        self.assertFalse(process.keep_guardian)
+
+    def test_mcdr_stop_keeps_and_stop_exit_does_not(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from mcdr.host import Host
+        from mcdr.interface import ServerInterface
+        host = Host.__new__(Host)
+        seen = []
+        host.server = mock.Mock()
+        host.server.stop.side_effect = lambda: (seen.append(host.server.keep_guardian), (True, 'stopped'))[1]
+        host.server.start.return_value = (True, 'started')
+        api = ServerInterface.__new__(ServerInterface)
+        api._host = host
+        api.stop()
+        api.stop_exit()
+        api.restart()
+        self.assertEqual(seen, [True, False, True])
+
+
 if __name__ == '__main__':
     unittest.main()
