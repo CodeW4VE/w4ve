@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" font-family="system-ui,-apple-system,Segoe UI,sans-serif" role="img" aria-label="W4VE: the catalog offers pieces, w4ve.toml says what you want, sync makes the server folder match, and the guardian runs Minecraft and its services">
+  <defs>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8a93a6"/></marker>
+  </defs>
+  <rect x="1" y="1" width="758" height="398" rx="18" fill="#141821" stroke="#2a3140"/>
+  <!-- catalog -->
+  <rect x="30" y="40" width="200" height="110" rx="14" fill="#2b2547" stroke="#8c7cf0"/>
+  <text x="130" y="74" fill="#fff" font-size="17" font-weight="700" text-anchor="middle">The catalog</text>
+  <text x="130" y="97" fill="#cfc7ff" font-size="13" text-anchor="middle">every piece W4VE knows:</text>
+  <text x="130" y="116" fill="#cfc7ff" font-size="13" text-anchor="middle">mods, plugins, services</text>
+  <text x="130" y="135" fill="#a99cff" font-size="12" text-anchor="middle">w4ve search / info</text>
+  <!-- toml -->
+  <rect x="280" y="40" width="200" height="110" rx="14" fill="#1f2a44" stroke="#4f7cff"/>
+  <text x="380" y="74" fill="#fff" font-size="17" font-weight="700" text-anchor="middle">w4ve.toml</text>
+  <text x="380" y="97" fill="#b9c4dd" font-size="13" text-anchor="middle">what you WANT</text>
+  <text x="380" y="116" fill="#b9c4dd" font-size="13" text-anchor="middle">you can edit it by hand</text>
+  <text x="380" y="135" fill="#8fb0ff" font-size="12" text-anchor="middle">w4ve install writes it too</text>
+  <!-- server folder -->
+  <rect x="530" y="40" width="200" height="110" rx="14" fill="#1f3326" stroke="#3fbf6f"/>
+  <text x="630" y="74" fill="#fff" font-size="17" font-weight="700" text-anchor="middle">Your server folder</text>
+  <text x="630" y="97" fill="#b9dcc6" font-size="13" text-anchor="middle">what you HAVE</text>
+  <text x="630" y="116" fill="#b9dcc6" font-size="13" text-anchor="middle">mods/, world/, configs</text>
+  <text x="630" y="135" fill="#8fe0ae" font-size="12" text-anchor="middle">normal files, always</text>
+  <line x1="234" y1="95" x2="274" y2="95" stroke="#8a93a6" stroke-width="2" marker-end="url(#m)"/>
+  <line x1="484" y1="95" x2="524" y2="95" stroke="#8a93a6" stroke-width="2" marker-end="url(#m)"/>
+  <text x="504" y="170" fill="#c7cede" font-size="12" text-anchor="middle">w4ve sync / install</text>
+  <text x="504" y="186" fill="#c7cede" font-size="12" text-anchor="middle">make them match</text>
+  <!-- guardian -->
+  <rect x="160" y="230" width="440" height="140" rx="14" fill="#3a2a14" stroke="#f0a83c"/>
+  <text x="380" y="262" fill="#fff" font-size="17" font-weight="700" text-anchor="middle">The guardian  (w4ve run)</text>
+  <text x="380" y="284" fill="#e8d2ad" font-size="13" text-anchor="middle">starts things, watches them, restarts what crashes</text>
+  <rect x="185" y="300" width="120" height="50" rx="10" fill="#1f3326" stroke="#3fbf6f"/>
+  <text x="245" y="330" fill="#fff" font-size="13" text-anchor="middle">Minecraft</text>
+  <rect x="320" y="300" width="120" height="50" rx="10" fill="#2a2418" stroke="#f0a83c"/>
+  <text x="380" y="322" fill="#fff" font-size="13" text-anchor="middle">services</text>
+  <text x="380" y="339" fill="#ffc979" font-size="11" text-anchor="middle">e.g. WaveChat hub</text>
+  <rect x="455" y="300" width="120" height="50" rx="10" fill="#2a2418" stroke="#f0a83c"/>
+  <text x="515" y="322" fill="#fff" font-size="13" text-anchor="middle">plugins</text>
+  <text x="515" y="339" fill="#ffc979" font-size="11" text-anchor="middle">native and MCDR</text>
+  <line x1="630" y1="156" x2="560" y2="224" stroke="#8a93a6" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#m)"/>
+  <text x="680" y="210" fill="#c7cede" font-size="12" text-anchor="middle">runs from here</text>
+</svg>
