@@ -4614,10 +4614,22 @@ def cmd_http(args, index):
             note('preview only; no proxy file or deployment state written')
             print(text)
             return 0
-        Path(args.out).write_text(text + "\n", encoding="utf-8")
+        try:
+            Path(args.out).write_text(text + "\n", encoding="utf-8")
+        except PermissionError:
+            # 20-dic, nginx test: `--out /etc/nginx/...` as the server's user
+            # ended in "unexpected error: PermissionError" and "-> w4ve doctor".
+            # /etc belongs to root: print it and let sudo write it.
+            problem(f"cannot write {args.out}: that folder belongs to root, not to you")
+            say(Out.dim("  Nothing was written. Let sudo write it instead:"))
+            Output().then(f"w4ve http {args.flavour} | sudo tee {shlex.quote(str(args.out))} >/dev/null")
+            return 1
         say(f"{Out.ok('written')}  {args.out}")
         if args.flavour == "nginx":
-            say(Out.dim("  then: nginx -t && systemctl reload nginx"))
+            # These are `location` blocks: they only work inside a server { }
+            # (conf.d/ is read at the http level and nginx -t refuses them).
+            say(Out.dim("  then: include it inside the server { } of your https address,"))
+            say(Out.dim("  then: sudo nginx -t && sudo systemctl reload nginx"))
         server.state["http_generated"] = {r["name"]: r["path"] for r in routes}
         server.save_state()
         return 0

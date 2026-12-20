@@ -122,12 +122,25 @@ solo puedes leer tú, y a ningún otro lado.
 
 ## Poner en línea la parte web de una pieza
 
+Con Caddy, W4VE escribe el sitio entero:
+
 ```sh
-w4ve http --out /etc/nginx/conf.d/w4ve.conf    # o: w4ve http caddy
-nginx -t && systemctl reload nginx
+w4ve http caddy | sudo tee /etc/caddy/Caddyfile
+sudo systemctl reload caddy
 ```
 
-W4VE escribe la config; recargar el servidor web como root es decisión tuya.
+Con nginx escribe los bloques `location`, que van dentro del `server { }` de tu
+dirección https:
+
+```sh
+w4ve http nginx | sudo tee /etc/nginx/snippets/w4ve.conf >/dev/null
+# en ese server { }, agrega la línea:  include snippets/w4ve.conf;
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+En `conf.d/` no: nginx lee esa carpeta fuera de todo `server { }` y `nginx -t`
+rechaza un `location` ahí. W4VE escribe la config; recargar el servidor web
+como root es decisión tuya.
 
 ## Ver lo que guardan las piezas en disco
 

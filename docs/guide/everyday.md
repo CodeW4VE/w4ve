@@ -121,12 +121,25 @@ and nowhere else.
 
 ## Put a piece's web part online
 
+With Caddy, W4VE writes the whole site:
+
 ```sh
-w4ve http --out /etc/nginx/conf.d/w4ve.conf    # or: w4ve http caddy
-nginx -t && systemctl reload nginx
+w4ve http caddy | sudo tee /etc/caddy/Caddyfile
+sudo systemctl reload caddy
 ```
 
-W4VE writes the config; reloading the web server as root is your call.
+With nginx, it writes the `location` blocks; they go inside the `server { }`
+of your https address:
+
+```sh
+w4ve http nginx | sudo tee /etc/nginx/snippets/w4ve.conf >/dev/null
+# in that server { }, add the line:  include snippets/w4ve.conf;
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Not in `conf.d/`: nginx reads that folder outside any `server { }` and
+`nginx -t` refuses a `location` there. W4VE writes the config; reloading the
+web server as root is your call.
 
 ## See what pieces store on disk
 

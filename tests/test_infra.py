@@ -285,6 +285,39 @@ class NginxCase(unittest.TestCase):
         self.assertNotIn('http_applied',state)
 
 
+    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root can write anywhere')
+    def test_out_into_a_root_folder_says_how_to_write_it_with_sudo(self):
+        # 20-dic, nginx test: `w4ve http --out /etc/nginx/...` as the server's
+        # user ended in "unexpected error: PermissionError" and "-> w4ve doctor".
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        locked = self.tmp / 'etc-nginx'
+        locked.mkdir()
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        target = locked / 'w4ve conf'
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = w4ve.main(['--dir', str(self.server.root), 'http', 'nginx', '--out', str(target)])
+        said = ' '.join((out.getvalue() + err.getvalue()).split())
+        self.assertEqual(code, 1)
+        self.assertFalse(target.exists())
+        self.assertIn('belongs to root', said)
+        self.assertIn("w4ve http nginx | sudo tee '%s' >/dev/null" % target, said)
+        self.assertNotIn('unexpected error', said)
+        self.assertNotIn('http_generated', w4ve.Server(self.server.root).state)
+
+    def test_written_nginx_config_says_it_goes_inside_a_server_block(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        out = StringIO()
+        with redirect_stdout(out):
+            code = w4ve.main(['--dir', str(self.server.root), 'http', 'nginx', '--out', str(self.tmp / 'w.conf')])
+        self.assertEqual(code, 0)
+        self.assertIn('inside the server { }', out.getvalue())
+        self.assertIn('sudo nginx -t', out.getvalue())
+
+
 class PurgeCase(unittest.TestCase):
 
     def setUp(self):

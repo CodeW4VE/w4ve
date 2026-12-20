@@ -68,8 +68,9 @@ w4ve http caddy | sudo tee /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
-With nginx: `w4ve http nginx --out /etc/nginx/snippets/w4ve.conf`, include it
-from your `server { }`, then `sudo nginx -t && sudo systemctl reload nginx`.
+With nginx: `w4ve http nginx | sudo tee /etc/nginx/snippets/w4ve.conf`, add
+`include snippets/w4ve.conf;` inside your `server { }`, then
+`sudo nginx -t && sudo systemctl reload nginx`.
 For a 502, check the service first with `w4ve status`.
 
 ## HTTP-UNREACHABLE
