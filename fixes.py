@@ -274,6 +274,17 @@ def check_routes(server, routes, base=None, ca_file=None, timeout=5):
                                           f"checked ({getattr(exc, 'verify_message', '') or 'not trusted'})",
                                           fix="point the name at this machine, open port 80 and 443, "
                                               "and let Caddy get the certificate"))]
+    except ConnectionRefusedError:
+        # The name reaches a machine and nothing listens there: the usual
+        # state right after installing a piece, before any web server.
+        target = urllib.parse.urlsplit(base)
+        return base, [RouteResult("*", "/", False, "nothing listening",
+                                  Finding("HTTP-UNREACHABLE", f"nothing is listening at {target.hostname}:"
+                                          f"{target.port or (443 if target.scheme == 'https' else 80)}, so "
+                                          "no web server is in front of the pieces yet",
+                                          fix="sudo apt install caddy, then `w4ve http caddy | sudo tee "
+                                              "/etc/caddy/Caddyfile` and sudo systemctl reload caddy "
+                                              "(or `w4ve http nginx` for nginx)"))]
     except (OSError, ssl.SSLError, http.client.HTTPException) as exc:
         return base, [RouteResult("*", "/", False, "no answer",
                                   Finding("HTTP-UNREACHABLE", f"{base} does not answer ({exc.__class__.__name__}: "

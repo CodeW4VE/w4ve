@@ -57,6 +57,11 @@ class CaddyfileTests(unittest.TestCase):
         self.assertEqual(lines[0], "chat.example.com {")
         self.assertEqual(lines[-1], "}")
         self.assertEqual(text.count("{"), text.count("}"))
+        # Tabs, as `caddy fmt` writes them (spaces make Caddy warn on reload),
+        # and a real 404 for anything that is not a route (not an empty 200).
+        self.assertIn("\n\thandle /hello {", text)
+        self.assertIn('respond "Not here" 404', text)
+        self.assertFalse([l for l in text.splitlines() if l.startswith("    ")])
 
     def test_an_http_address_keeps_the_inside_only(self):
         with tempfile.TemporaryDirectory() as root:
