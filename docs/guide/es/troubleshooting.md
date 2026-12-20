@@ -3,6 +3,15 @@
 **Primero, siempre:** `w4ve doctor`. Casi todo lo de abajo ya te lo dice, con
 el comando que lo arregla en la línea después de `Next step:`.
 
+**¿Te salió un código entre corchetes**, como `[HTTP-PERM]` o `[HTTPS-NEEDED]`?
+Cada uno tiene su sección en [Arreglos, por código](fixes.md), y la línea
+`why:` de abajo enlaza directo ahí. `w4ve doctor --fix` te aplica los que no
+tienen riesgo.
+
+**¿Fotos, canciones o el chat de comunidad no andan desde afuera?**
+`w4ve http check` le pregunta a cada ruta pública igual que el juego de un
+jugador y te dice cuál falla y por qué.
+
 ## "there is no server in this folder"
 
 Estás en otra carpeta que la de tu server. W4VE te dice dónde está el tuyo:

@@ -3,6 +3,14 @@
 **First, always:** `w4ve doctor`. Most of what is below, it already says,
 with the command that fixes it on the line after `Next step:`.
 
+**Got a code in brackets**, like `[HTTP-PERM]` or `[HTTPS-NEEDED]`? Each one
+has its own section in [Fixes, by code](fixes.md), and the `why:` line under
+it links straight there. `w4ve doctor --fix` applies the safe ones for you.
+
+**Pictures, songs or community chat not working from outside?**
+`w4ve http check` asks every public route the way a player's game does and
+says which one fails, and why.
+
 ## "there is no server in this folder"
 
 You are in a different folder than your server. W4VE says where yours is:

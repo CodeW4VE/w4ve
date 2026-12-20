@@ -10,7 +10,7 @@ this page is for when you need the exact behaviour.
 | `init` | set this folder up: adopt the server here, or make a new one (`--create`, `--mc`, `--memory <GB>`, `--accept-eula`); `--client` for a game instance |
 | `run` | start the server and look after it (`--here` stays in the terminal, `--take-over` takes a running server from the old guardian, `--exit-with-server` for panels) |
 | `status` | versions, pending restarts and what is running |
-| `doctor` | find what is wrong: missing dependencies, duplicate jars, wrong Java, files changed by hand |
+| `doctor` | find what is wrong: missing dependencies, duplicate jars, wrong Java, files changed by hand, and the public side (folder permissions, an https address, every route asked from outside); each known problem comes with a code, see [Fixes, by code](fixes.md). `--fix` applies the safe fixes after asking, `--offline` skips asking the public address |
 | `backup` | `now` (`--world`, `--note`), `list`, `verify [id]`, `restore <id>`: config snapshots, and the world through PrimeBackup |
 | `install <id>` | download and place a piece; `id@version` pins a version; `--profile <name>` installs a curated set |
 | `update [id]` | move to the newest version and write it down |
@@ -24,7 +24,7 @@ this page is for when you need the exact behaviour.
 | `repair` | undo an install that was killed halfway |
 | `plugins` | what MCDR plugins this server has, and what is wrong with them (`--load` to really load them) |
 | `configure <id>` | answer what a piece needs told to it (`--all`, `--show`, `--set key=value`) |
-| `http [nginx\|caddy]` | the web server config the installed pieces need |
+| `http [nginx\|caddy\|check]` | the web server config the installed pieces need; with Caddy and an https address it writes the whole site block, ready to use. `check` asks every public route like a player would (`--url` checks one address, `--json` for scripts) |
 | `storage` | what pieces are storing, against its ceiling (`--purge`) |
 | `api` | the local API: tokens, and asking it things |
 | `permissions` | preview or change paired member permissions |
@@ -189,7 +189,11 @@ w4ve remove mypiece                 # take out exactly what it put in
   that cost a night on a real machine: exact routes before prefixes, the body
   size limit, a cache header of its own (inherit the neighbour's and the
   browser downloads your images instead of showing them) and the trailing slash
-  on an alias.
+  on an alias. Serving a folder has a fifth trap: the web server runs as its own
+  user, and on most systems it cannot walk into a private home folder, so every
+  file answers 403. `w4ve doctor` checks it ([HTTP-PERM](fixes.md#http-perm)).
+  If your service can serve the files itself, proxying to it avoids the problem
+  entirely, which is what WaveChat's hub does.
 - **A piece can say what it writes to disk, and how much.** A `storage`
   component carries a quota and a retention rule, and the guardian keeps it
   inside them. `by = "atime"` is what a cache wants: the song played every day

@@ -12,6 +12,16 @@ python3 --version     # Python 3.11.x or newer
 java -version         # openjdk version "21..."
 ```
 
+No Java 21 yet? On Ubuntu or Debian:
+
+```sh
+sudo apt install openjdk-21-jre-headless
+```
+
+`headless` is the version without windows, which is all a server needs.
+Other systems: any Java 21 build works, for example
+[Adoptium Temurin](https://adoptium.net/temurin/releases/?version=21).
+
 ## 1. Install W4VE
 
 ```sh
@@ -26,7 +36,7 @@ your PATH, add the line it prints to your `~/.bashrc`.
 w4ve --version
 ```
 ```
-w4ve 0.6.0
+w4ve 1.0.0
 ```
 
 ## 2. Make the server
@@ -104,6 +114,18 @@ w4ve doctor
 missing dependencies, two copies of the same mod, the wrong Java, files
 changed behind W4VE's back. **0 problems** is the goal. The warnings here are
 fine: the mods simply have not been loaded yet.
+
+When it does find something it knows, it says it with a code, the cause on
+your machine and the exact fix:
+
+```
+✗ [HTTPS-NEEDED] the public address http://203.0.113.7 is not https, so community chat and pairing stay off
+    fix: w4ve configure wavechat-server --set public_url=https://...
+    why: https://docs.w4ve.xyz/guide/w4ve/fixes.html#https-needed
+```
+
+`w4ve doctor --fix` applies the fixes that are safe to do by itself, after
+asking. Every code is explained in [Fixes, by code](fixes.md).
 
 ## 5. Start it
 
