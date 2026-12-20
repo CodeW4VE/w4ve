@@ -63,7 +63,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 USER_AGENT = f"w4ve/{VERSION} (+https://w4ve.xyz)"
 
 # The published catalog. Override with --index or W4VE_INDEX, which is how you
@@ -2661,8 +2661,51 @@ sys.exit(1)
 """
 
 
+def doctor_report(args, index):
+    """`w4ve doctor --report`: doctor, status, config and logs in one file to hand over."""
+    import io
+    import report
+    server = need_server(args)
+    if server is None:
+        return 2
+    quiet = argparse.Namespace(**{**vars(args), "json": True, "report": None, "fix": False})
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        cmd_doctor(quiet, index)
+    try:
+        found = report.doctor_json(captured.getvalue())
+    except ValueError:
+        found = {"health": "?", "problems": ["doctor did not finish; its output is not in this report"]}
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        status_json(server, index)
+    try:
+        status = report.doctor_json(captured.getvalue())
+    except ValueError:
+        status = {}
+    text = report.build(server, VERSION, found, status)
+    if args.report == "-":
+        sys.stdout.write(text)
+        return 0
+    path = Path(args.report) if args.report else report.default_path(server)
+    if getattr(args, "dry_run", False):
+        say(f"would write {path} ({len(text.encode()) // 1024 + 1} KB); nothing written")
+        return 0
+    try:
+        report.write(path, text)
+    except OSError as exc:
+        problem(f"could not write the report: {exc}")
+        return 1
+    say(f"{Out.sym('ok')} {path}  ({len(text.encode()) // 1024 + 1} KB)")
+    say(Out.dim("  doctor, status, w4ve.toml, Java and the last lines of every log. Secrets, players' IPs"))
+    say(Out.dim("  and chat are hidden, and nothing was sent anywhere. Read it, then attach it where you ask for help."))
+    return 0
+
+
 def cmd_doctor(args, index):
     """Everything that is wrong, before the server finds out at 3am."""
+    if getattr(args, "report", None) is not None:
+        return doctor_report(args, index)
     server = need_server(args)
     problems, warnings = [], []
     entries = server.state["pieces"]
@@ -4114,11 +4157,14 @@ def _configure_pairing(server, pid, entry):
                     "--set native_chat=no")
             show_finding(finding)
             _tell_companion(server, pid, f"{finding.text()}; fix: {finding.fix}")
+            _retire_pairing(server, pid, entry)
             return 1
         problem(f"{pid} pairing is not ready: {exc}")
         return 1
     # Paired, or community chat turned off on purpose: nothing for the ops to hear.
     _tell_companion(server, pid, "")
+    if not result["enabled"]:
+        _retire_pairing(server, pid, entry)
     if result["enabled"]:
         # 4-nov: "paired this Minecraft instance and the local service" and
         # "restart the companion" meant nothing to a new admin.
@@ -4139,6 +4185,22 @@ def _configure_pairing(server, pid, entry):
             say(Out.dim(f"  In the shared chat this server shows as [{named}]. "
                         f"A name players recognise: `w4ve community label {named} <name>`"))
     return 0
+
+
+def _retire_pairing(server, pid, entry):
+    """Community chat cannot be on: the server mod must stop using its old pairing."""
+    from pairing import deactivate
+    try:
+        removed = deactivate(server, pid, entry["pairing"])
+    except (OSError, ValueError, KeyError):
+        return
+    if not removed:
+        return
+    say(Out.dim(f"  The {pid} mod's old pairing was taken away, so it stops relaying; "
+                "pairing again later keeps the same identity."))
+    if pid in server.state["pieces"]:
+        server.state["pieces"][pid]["pending_restart"] = True
+        server.save_state()
 
 
 def _tell_companion(server, pid, problem_text):
@@ -7643,6 +7705,9 @@ def build_parser():
                         help="apply the fixes that are safe to apply, after asking")
     doctor.add_argument("--offline", action="store_true",
                         help="do not ask the public address anything")
+    doctor.add_argument("--report", nargs="?", const="", metavar="FILE",
+                        help="write one file to hand over when asking for help: doctor, status, config "
+                             "and recent logs, with secrets, players' IPs and chat hidden ('-' prints it)")
 
     # The runtime half. None of it needs the catalog, and that matters: a
     # server has to be startable when GitHub is down.

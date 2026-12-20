@@ -118,6 +118,19 @@ W4VE_DEBUG=1 w4ve <el comando que falló>
 
 ## Dónde preguntar
 
+Primero arma un reporte: te ahorra el ida y vuelta de "mándame tu doctor,
+ahora tus logs, ahora tu config".
+
+```sh
+w4ve doctor --report
+```
+
+Escribe un solo archivo (`w4ve-report-<server>-<fecha>.txt`) con lo que dicen
+doctor y status, tu `w4ve.toml`, la versión de Java y las últimas líneas de
+cada log. Los tokens y secretos, las IPs de tus jugadores y lo que dijeron en el
+chat van tapados, `secrets.json` nunca entra, y no se manda nada a ningún lado.
+Léelo y después adjúntalo.
+
 - Preguntas: el [Discord de MineWave](https://discord.gg/keyy8As).
 - Bugs: [issues en CodeW4VE/w4ve](https://github.com/CodeW4VE/w4ve/issues),
-  con lo que dice `w4ve doctor` y la salida con `W4VE_DEBUG=1`.
+  con el reporte de `w4ve doctor --report` y la salida con `W4VE_DEBUG=1`.

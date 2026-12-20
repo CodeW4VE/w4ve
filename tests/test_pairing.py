@@ -236,6 +236,42 @@ class ServerNameQuestionTests(unittest.TestCase):
         self.assertIn("// mine", path.read_text())
         self.assertTrue(self.companion()["check_replies"])
 
+    def issuer(self):
+        path = self.root / "server/config/wavechat/w4ve-identity.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def test_going_back_to_http_takes_the_mods_pairing_away_and_https_brings_the_same_one(self):
+        # 20-dic: the mod kept loading the https pairing and relaying to a hub that refused it.
+        self.assertEqual(self.configure_quietly({"native_chat": True, "public_url": "https://chat.example.test"}), 0)
+        first = self.issuer()
+        self.assertIsNotNone(first)
+        self.configure_quietly({"native_chat": True, "public_url": "http://203.0.113.7"})
+        self.assertIsNone(self.issuer())
+        self.assertEqual(self.configure_quietly({"native_chat": True, "public_url": "https://chat.example.test"}), 0)
+        self.assertEqual(self.issuer()["secret"], first["secret"])     # no session is lost
+        self.assertEqual(self.issuer()["instance"], first["instance"])
+
+    def test_turning_community_chat_off_takes_the_pairing_away(self):
+        self.configure_quietly({"native_chat": True, "public_url": "https://chat.example.test"})
+        self.configure_quietly({"native_chat": False, "public_url": "https://chat.example.test"})
+        self.assertIsNone(self.issuer())
+
+    def test_a_pairing_from_w4ve_join_is_never_taken_away(self):
+        self.configure_quietly({"native_chat": True, "public_url": "https://chat.example.test"})
+        path = self.root / "server/config/wavechat/w4ve-identity.json"
+        joined = {**self.issuer(), "community": "c_" + "1" * 32, "instance": "i_" + "2" * 32,
+                  "public_url": "https://other-hub.example.test"}
+        path.write_text(json.dumps(joined))
+        self.configure_quietly({"native_chat": True, "public_url": "http://203.0.113.7"})
+        self.assertEqual(self.issuer(), joined)
+
+    def test_no_local_authority_means_nothing_is_taken_away(self):
+        path = self.root / "server/config/wavechat/w4ve-identity.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"schema": 1, "owner": "wavechat-server", "community": "c_x", "instance": "i_x"}))
+        self.configure_quietly({"native_chat": True, "public_url": "http://203.0.113.7"})
+        self.assertTrue(path.exists())
+
     def test_a_server_that_never_had_a_problem_gets_no_new_file(self):
         self.assertEqual(self.configure_quietly({"native_chat": True, "public_url": "https://chat.example.test"}), 0)
         self.assertIsNone(self.companion())

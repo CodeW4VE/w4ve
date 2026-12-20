@@ -36,7 +36,7 @@ your PATH, add the line it prints to your `~/.bashrc`.
 w4ve --version
 ```
 ```
-w4ve 1.0.0
+w4ve 1.1.0
 ```
 
 ## 2. Make the server

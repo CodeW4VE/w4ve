@@ -10,7 +10,7 @@ this page is for when you need the exact behaviour.
 | `init` | set this folder up: adopt the server here, or make a new one (`--create`, `--mc`, `--memory <GB>`, `--accept-eula`); `--client` for a game instance |
 | `run` | start the server and look after it (`--here` stays in the terminal, `--take-over` takes a running server from the old guardian, `--exit-with-server` for panels) |
 | `status` | versions, pending restarts and what is running |
-| `doctor` | find what is wrong: missing dependencies, duplicate jars, wrong Java, files changed by hand, and the public side (folder permissions, an https address, every route asked from outside); each known problem comes with a code, see [Fixes, by code](fixes.md). `--fix` applies the safe fixes after asking, `--offline` skips asking the public address |
+| `doctor` | find what is wrong: missing dependencies, duplicate jars, wrong Java, files changed by hand, and the public side (folder permissions, an https address, every route asked from outside); each known problem comes with a code, see [Fixes, by code](fixes.md). `--fix` applies the safe fixes after asking, `--offline` skips asking the public address, `--report` writes one file to hand over when asking for help (secrets, players' IPs and chat hidden) |
 | `backup` | `now` (`--world`, `--note`), `list`, `verify [id]`, `restore <id>`: config snapshots, and the world through PrimeBackup |
 | `install <id>` | download and place a piece; `id@version` pins a version; `--profile <name>` installs a curated set |
 | `update [id]` | move to the newest version and write it down |

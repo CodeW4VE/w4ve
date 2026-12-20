@@ -70,6 +70,50 @@ def default_server_name(root):
     return name if name and name[0].isalnum() else "server"
 
 
+def deactivate(server, owner, spec):
+    """Take the server mod's pairing away when community chat cannot be on.
+
+    20-dic, prueba 2: an address moved from https to http (or native_chat
+    turned off) left the mod's pairing file behind, so the mod kept loading it
+    and relaying to a hub that now refused it. Only a file this piece wrote is
+    removed (a `w4ve join` pairing belongs to another hub), and nothing of
+    value goes with it: the secret lives in W4VE's authority, so pairing again
+    writes the very same one and no session is lost.
+
+    Returns True when a file was removed, which Minecraft only notices when it
+    starts again.
+    """
+    spec = declaration(spec)
+    game_root = Path(server.root) / server.game_dir
+    try:
+        issuer = contained(game_root, spec["issuer_config"])
+        written = json.loads(issuer.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(written, dict) or written.get("owner") != owner:
+        return False
+    # `w4ve join` writes the same owner, for another hub's community; only the
+    # pairing this machine's own authority issued is ours to take away.
+    if not own_pairing(server, owner, written):
+        return False
+    issuer.unlink()
+    return True
+
+
+def own_pairing(server, owner, written):
+    """Does this file hold the pairing the local authority gave `owner`? Read only."""
+    import sqlite3
+    database = Path(server.root) / "w4ve/identity/authority.sqlite3"
+    if not database.is_file():
+        return False
+    try:
+        with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as db:
+            row = db.execute("SELECT community, instance FROM identity_bindings WHERE owner=?", (owner,)).fetchone()
+    except sqlite3.Error:
+        return False
+    return row is not None and (written.get("community"), written.get("instance")) == tuple(row)
+
+
 def configure(server, owner, spec, settings):
     spec = declaration(spec)
     if settings.get(spec["enabled_setting"]) is not True:

@@ -115,6 +115,19 @@ W4VE_DEBUG=1 w4ve <the command that failed>
 
 ## Where to ask
 
+First make a report: it saves the back and forth of "send me your doctor,
+now your logs, now your config".
+
+```sh
+w4ve doctor --report
+```
+
+It writes one file (`w4ve-report-<server>-<date>.txt`) with what doctor and
+status say, your `w4ve.toml`, the Java version and the last lines of every log.
+Tokens and secrets, your players' IPs and what they said in chat are hidden,
+`secrets.json` is never included, and nothing is sent anywhere. Read it, then
+attach it.
+
 - Questions: the [MineWave Discord](https://discord.gg/keyy8As).
 - Bugs: [issues on CodeW4VE/w4ve](https://github.com/CodeW4VE/w4ve/issues),
-  with what `w4ve doctor` says and the `W4VE_DEBUG=1` output.
+  with the file `w4ve doctor --report` writes and the `W4VE_DEBUG=1` output.

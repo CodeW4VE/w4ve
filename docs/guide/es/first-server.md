@@ -37,7 +37,7 @@ PATH, agrega la línea que te muestra a tu `~/.bashrc`.
 w4ve --version
 ```
 ```
-w4ve 1.0.0
+w4ve 1.1.0
 ```
 
 ## 2. Arma el server
