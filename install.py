@@ -99,7 +99,7 @@ MENU = (('What do you want to do?', None), ('', None),
         ('   Later: w4ve init', 'dim'))
 
 
-def first_steps(command, *, setup=None, server_dir=None, banner=None):
+def first_steps(command, *, setup=None, server_dir=None, banner=None, updated=False):
     ui = terminal_ui()
     view = ui.Output() if ui else None
     terminal = None
@@ -116,6 +116,16 @@ def first_steps(command, *, setup=None, server_dir=None, banner=None):
             dim_code = ui.Palette.dim
             view.banner(banner, [(text, dim_code if style == 'dim' else None) for text, style in MENU]
                         if menu else ())
+        if updated and setup in (None, 'none') and not server_dir:
+            # 20-dic: `w4ve self-update` runs this with --setup none, and every
+            # update ended in "Next step: w4ve init" beside a server that existed.
+            note = 'A running server keeps the old version until `w4ve restart` in its folder.'
+            if view:
+                output(ui.Style.paint('  ' + note, ui.Palette.dim))
+                view.card('W4VE updated', 'w4ve status')
+            else:
+                output('W4VE updated. ' + note + ' Next: w4ve status')
+            return 0
         if terminal is None and setup is None:
             if view:
                 view.card('W4VE installed', 'w4ve init')
@@ -390,7 +400,7 @@ def main():
                 version = read_archive(args.archive)[0]
             except OSError:
                 version = 'ready'
-        return first_steps(command, setup=args.setup, server_dir=args.server_dir, banner=version)
+        return first_steps(command, setup=args.setup, server_dir=args.server_dir, banner=version, updated=not fresh)
     except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
         output("W4VE installation refused: %s" % exc, error=True)
         return 1

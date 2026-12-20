@@ -318,6 +318,25 @@ class NginxCase(unittest.TestCase):
         self.assertIn('sudo nginx -t', out.getvalue())
 
 
+class NoRoutesCase(unittest.TestCase):
+
+    def test_nothing_to_write_does_not_say_written(self):
+        # 20-dic: "no piece here asks for anything" and then
+        # "✓ Web server configuration written", with no file written.
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        tmp = Path(tempfile.mkdtemp(prefix="w4ve-noroutes-"))
+        server = a_server(tmp)
+        target = tmp / 'w.conf'
+        out = StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            code = w4ve.main(['--dir', str(server.root), 'http', 'nginx', '--out', str(target)])
+        self.assertEqual(code, 0)
+        self.assertFalse(target.exists())
+        self.assertIn('no piece here asks for anything', out.getvalue())
+        self.assertNotIn('written', out.getvalue())
+
+
 class PurgeCase(unittest.TestCase):
 
     def setUp(self):

@@ -19,6 +19,34 @@ class InstallerExperienceTests(unittest.TestCase):
             self.assertEqual(install.main(), 0)
         self.assertNotIn('Existing server', out.getvalue())
 
+    def test_an_update_points_at_status_not_at_init(self):
+        # 20-dic: `w4ve self-update` runs install.py --setup none --no-path, and
+        # every update said "Next step: w4ve init" beside a server that existed.
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = Path(directory)
+            (bin_dir / 'w4ve').write_text('old')
+            argv = ['install.py', '--archive', 'fixture.tar.gz', '--setup', 'none', '--no-path', '--bin-dir', str(bin_dir)]
+            with mock.patch.object(sys, 'argv', argv), \
+                    mock.patch.object(install, 'install', return_value=bin_dir / 'w4ve'), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(install.main(), 0)
+        said = out.getvalue()
+        self.assertIn('W4VE updated', said)
+        self.assertIn('w4ve status', said)
+        self.assertNotIn('w4ve init', said)
+
+    def test_a_first_install_still_points_at_init(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = Path(directory)
+            argv = ['install.py', '--archive', 'fixture.tar.gz', '--setup', 'none', '--no-path', '--bin-dir', str(bin_dir)]
+            with mock.patch.object(sys, 'argv', argv), \
+                    mock.patch.object(install, 'install', return_value=bin_dir / 'w4ve'), \
+                    mock.patch.object(install, 'read_archive', return_value=('1.1.0',)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(install.main(), 0)
+        self.assertIn('w4ve init', out.getvalue())
+        self.assertNotIn('W4VE updated', out.getvalue())
+
     def test_numbered_menu_runs_the_command_it_shows(self):
         stream = io.StringIO('1\nmy server\n')
         stream.isatty = lambda: True

@@ -4603,6 +4603,8 @@ def cmd_http(args, index):
     routes = http_routes(server)
     if not routes:
         say("no piece here asks for anything on the public side")
+        # 20-dic: followed by "✓ Web server configuration written" with no file.
+        args.nothing_written = True
         return 0
     text = (render_caddy if args.flavour == "caddy" else render_nginx)(server, routes)
     # Said on stderr: `w4ve http caddy > Caddyfile` must stay a clean file.
@@ -8150,6 +8152,7 @@ def command_card(args):
             server = Server.find(getattr(args, 'dir', None))
             command = journey_next(server) if server else 'w4ve init'
     done = ('Plan reviewed; no changes applied' if getattr(args, 'dry_run', False)
+            else None if getattr(args, 'nothing_written', False)
             else messages.get(args.cli_command))
     Output().card(done, command)
 
