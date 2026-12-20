@@ -66,7 +66,12 @@ class PairingTests(unittest.TestCase):
                                          "wavechat")["token"]
         authority.set_grants(issuer["community"], "wavechat", "channel:general", "*", [])
         revision = authority.inspect(token, "wavechat")["policy_revision"]
-        self.assertEqual(self.configure(), first)
+        again = self.configure()
+        # The first run wrote the files; the same answers again change nothing,
+        # so nothing asks Minecraft to restart (20-dic, RESTART-NEEDED).
+        self.assertTrue(first.pop("changed"))
+        self.assertFalse(again.pop("changed"))
+        self.assertEqual(again, first)
         self.assertEqual(json.loads(Path(first["issuer_config"]).read_text()), issuer)
         self.assertEqual(authority.inspect(token, "wavechat")["policy_revision"], revision)
         self.assertFalse(authority.authorize(token, "wavechat", "channel:general", "chat.read")["allowed"])

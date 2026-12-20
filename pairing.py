@@ -96,7 +96,15 @@ def configure(server, owner, spec, settings):
     common = {"schema": 1, "owner": owner, "community": binding["community"],
               "instance": binding["instance"], "audience": spec["audience"], "public_url": public_url}
     shared = [{"id": item["id"], "name": item["name"]} for item in binding["resources"]]
+    # Whether the Minecraft side will see something new, because the mod reads
+    # this file only when Minecraft starts (20-dic: the public address changed
+    # and nothing said the server had to restart to announce the new one).
+    try:
+        before = json.loads(issuer.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        before = None
+    changed = before != {**common, "secret": binding["secret"], "resources": shared}
     write_owned(issuer, {**common, "secret": binding["secret"], "resources": shared})
     write_owned(consumer, {**common, "resources": binding["resources"]})
-    return {"enabled": True, "community": binding["community"], "instance": binding["instance"],
+    return {"enabled": True, "changed": changed, "community": binding["community"], "instance": binding["instance"],
             "resources": binding["resources"], "consumer_config": str(consumer), "issuer_config": str(issuer)}

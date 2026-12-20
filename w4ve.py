@@ -773,7 +773,10 @@ def load_index(source=None, refresh=False, optional=False):
         return json.loads(local.read_text())
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cached = CACHE_DIR / "index.json"
+    # One cache per catalog address: with a single file, pointing W4VE_INDEX
+    # at another catalog kept answering from the old one for hours (20-dic).
+    cached = CACHE_DIR / ("index.json" if source == DEFAULT_INDEX else
+                          "index-" + hashlib.sha256(source.encode()).hexdigest()[:12] + ".json")
     fresh = cached.exists() and time.time() - cached.stat().st_mtime < CACHE_TTL
     if fresh and not refresh:
         return json.loads(cached.read_text())
@@ -2046,6 +2049,7 @@ def cmd_install(args, index):
 
     changed = 0
     installed = []
+    skipped = []
     for number, (pid, version) in enumerate(wanted.items(), 1):
         try:
             with task(('Checking ' if args.dry_run else 'Installing ') + pid,
@@ -2059,9 +2063,18 @@ def cmd_install(args, index):
             return 1
         if message:
             say(message if did else f"{Out.warn('skip')}  {message}")
+            if not did:
+                skipped.append(pid)
         changed += bool(did)
         if did:
             installed.append(pid)
+    if skipped and not changed and not args.dry_run:
+        # 20-dic: "skip ... no downloadable release yet" and then a green
+        # "✓ 0 pieces installed or updated" read as success.
+        Output().card(f"Nothing was installed: {', '.join(skipped)} could not be "
+                      f"(the line{'s' if len(skipped) != 1 else ''} above say{'' if len(skipped) != 1 else 's'} why)",
+                      None, kind='bad')
+        return 1
     offer_configure(server, installed, args, index)
     result = report_pending(server, changed, args)
     if not result:
@@ -2474,6 +2487,10 @@ def journey_next(server, rows=None, rt=None):
         return 5
     for row in sorted((r for r in rows if not r['ok']), key=order):
         return row['repair'] or None
+    # 20-dic: "Everything is running" right after changing the address the
+    # server mod announces, which it only reads at start [RESTART-NEEDED].
+    if server.pending and any(r['name'] == 'Minecraft' and r['ok'] for r in rows):
+        return 'w4ve restart'
     if phase == 'cutover':
         return 'w4ve migrate mcdr verify'
     if not server.state['pieces']:
@@ -2828,11 +2845,33 @@ def cmd_doctor(args, index):
             warnings.append(f"storage {area['name']} is nearly full "
                             f"({module.human_size(used)} of {area['quota']})")
 
-    # 10. routes that exist in w4ve.toml and in nobody's web server
+    # 10. the public side. 20-dic, clean Ubuntu: doctor said "0 problems"
+    # while every picture answered 403, because all it did here was count the
+    # routes. Now: can the web server read the folders (local, always), is the
+    # address one the pieces can use, and, once a web server config was
+    # generated, does each route really answer from outside.
+    import fixes
+    findings = []
     routes = http_routes(server)
     if routes:
-        warnings.append(f"{len(routes)} public route{'s' if len(routes) != 1 else ''} declared; "
-                        "a generated file does not verify deployment. Check the public HTTPS endpoints (`w4ve http check --url ...`)")
+        findings.extend(fixes.check_permissions(server, routes))
+        native_wanted = (server.settings_of('wavechat-server') or {}).get('native_chat', True) is not False \
+            if 'wavechat-server' in entries else False
+        findings.extend(fixes.check_addresses(server, native_wanted))
+        if fixes.public_urls(server) and not getattr(args, "offline", False):
+            _base, results = fixes.check_routes(server, routes, timeout=4)
+            findings.extend(r.finding for r in results if r.finding)
+        elif not fixes.public_urls(server):
+            warnings.append(f"{len(routes)} public route{'s' if len(routes) != 1 else ''} declared but no "
+                            "public address yet, so nobody outside can reach them")
+    # One finding per code and fix: twelve 403s are one folder problem.
+    unique = {}
+    for finding in findings:
+        unique.setdefault((finding.code, finding.fix), finding)
+    findings = list(unique.values())
+    if any(f.code == "HTTP-PERM" for f in findings):
+        # The 403s are the same cause said twice; keep the one with the fix.
+        findings = [f for f in findings if not (f.code == "HTTP-ROUTE" and "403" in f.detail)]
 
     # 11. Running as root, which nothing here refuses and everything here
     # should mention. Refusing outright would break every container that runs
@@ -2872,34 +2911,59 @@ def cmd_doctor(args, index):
         if port_issue:
             problems.append(port_issue)
 
+    hard = [f for f in findings if f.level == "problem"]
+    soft = [f for f in findings if f.level != "problem"]
+    total_problems = len(problems) + len(hard)
+    total_warnings = len(warnings) + len(soft)
     if getattr(args, "json", False):
         # The manifesto's words for it, the same ones every surface uses.
-        health = ("action_required" if problems
-                  else "attention" if warnings else "healthy")
+        health = ("action_required" if total_problems
+                  else "attention" if total_warnings else "healthy")
         emit_json("doctor", {"server": server.root.name, "health": health,
-                             "problems": problems, "warnings": warnings})
-        return 1 if problems else 0
+                             "problems": problems + [f.text() for f in hard],
+                             "warnings": warnings + [f.text() for f in soft],
+                             "findings": [f.as_json() for f in findings]})
+        return 1 if total_problems else 0
     for line in problems:
         say(f"{Out.bad('problem')}  {line}")
+    for finding in hard:
+        show_finding(finding)
     for line in warnings:
         say(f"{Out.sym('warn')} {line}")
-    if not problems and not warnings:
+    for finding in soft:
+        show_finding(finding)
+    if not total_problems and not total_warnings:
         say(f"{Out.sym('ok')} nothing wrong with {server.root.name}")
-    else:
-        say()
-        say(f"{len(problems)} problem{'s' if len(problems) != 1 else ''}, "
-            f"{len(warnings)} warning{'s' if len(warnings) != 1 else ''}")
+    if getattr(args, "fix", False):
+        fixable = [f for f in findings if f.apply is not None]
+        if not fixable:
+            note("nothing here that doctor can fix by itself; the fix lines above say what to do")
+        elif args.yes or ask(f"apply {len(fixable)} fix{'es' if len(fixable) != 1 else ''} "
+                             f"({', '.join(sorted({f.code for f in fixable}))})?", default=True):
+            for finding in fixable:
+                try:
+                    finding.apply()
+                    say(f"{Out.sym('ok')} fixed [{finding.code}]")
+                except OSError as exc:
+                    problem(f"[{finding.code}] could not be fixed here ({exc}); run: {finding.fix}")
+            say(Out.dim("  run `w4ve doctor` again to see what is left"))
+    elif any(f.apply is not None for f in findings):
+        say(Out.dim("  `w4ve doctor --fix` can apply the fixes marked safe, after asking"))
     # A problem's fix first; a warning's only when there is no problem
     # (4-nov: a missing mod got `w4ve adopt`, the fix of a side warning).
     repairs = [command for line in (problems or warnings)
                for command in re.findall(r'`(w4ve [^`]+)`', line)]
+    if not repairs and (hard or soft):
+        repairs = ["w4ve doctor --fix"] if any(f.apply for f in findings) else []
     # Never back to `status` (the 4-nov circle): the first repair, or the way on.
     following = repairs[0] if repairs else journey_next(server)
-    if following is None and not problems and not warnings:
+    if following is None and not total_problems and not total_warnings:
         show_all_good(server)
-    Output().card(f'{len(problems)} problems, {len(warnings)} warnings',
-                  following, kind='bad' if problems else 'warn' if warnings else 'ok')
-    return 1 if problems else 0
+    # Said once (20-dic: the plain summary and this card said it twice).
+    Output().card(f"{total_problems} problem{'s' if total_problems != 1 else ''}, "
+                  f"{total_warnings} warning{'s' if total_warnings != 1 else ''}",
+                  following, kind='bad' if total_problems else 'warn' if total_warnings else 'ok')
+    return 1 if total_problems else 0
 
 
 # ---------------------------------------------------------------------- api
@@ -3527,8 +3591,13 @@ def address_warnings(url, timeout=3.0):
         return []
     warnings = []
     if parts.scheme == 'http':
-        warnings.append(f'This address is http, so chat travels unencrypted. '
-                        f'Use https://{host} once the certificate exists.')
+        # 20-dic: the old line only said "unencrypted"; what actually happens
+        # is that community chat and pairing refuse to start [HTTPS-NEEDED].
+        import fixes
+        suggestion = fixes.suggested_address()
+        warnings.append(f'This address is http: community chat and server pairing only work over https, '
+                        f'so they stay off [HTTPS-NEEDED]. Use https://{host} once it has a certificate'
+                        + (f', or {suggestion}, which needs no domain.' if suggestion else '.'))
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
@@ -3597,6 +3666,17 @@ def _ask_one(declaration, current, context, server, pid, args, position=''):
     if declaration.data.get('example') and declaration.type not in ('bool', 'choice'):
         # 4-nov: "what do I put here?" for the address. An example answers it.
         say(Out.dim(f"  e.g. {declaration.data['example']}"))
+    if declaration.name == 'public_url' and current in (None, ''):
+        # 20-dic, clean VPS: "what if I have no domain?" was the first human
+        # question, and without https community chat stays off. sslip.io gives
+        # every IP a name (1-2-3-4.sslip.io) that Caddy can get a certificate
+        # for, so a VPS with no domain still gets https with zero setup.
+        import fixes
+        suggestion = fixes.suggested_address()
+        if suggestion:
+            say(Out.dim(f"  No domain? {suggestion} already points at this machine and Caddy "
+                        "can get its certificate. Enter uses it; type yours to use your own."))
+            current = suggestion
 
     if declaration.discover:
         found = _discovered(declaration, context, server, pid)
@@ -4021,6 +4101,11 @@ def _configure_pairing(server, pid, entry):
         # "restart the companion" meant nothing to a new admin.
         say(f"{Out.sym('ok')} The {pid} mod on this server and its service are linked; "
             "it takes effect the next time Minecraft starts.")
+        if result.get("changed") and pid in server.state["pieces"]:
+            # Remembered, not only said: status and doctor keep reminding, and
+            # the next `w4ve run`/`restart` clears it [RESTART-NEEDED].
+            server.state["pieces"][pid]["pending_restart"] = True
+            server.save_state()
         named = _current_server_name(server, result)
         if named in GENERIC_SERVER_NAMES:
             # 4-nov, real test: Discord showed "alice [server]" because the
@@ -4266,41 +4351,140 @@ def render_caddy(server, routes):
     that stops people cold (a certificate) by itself.
     """
     root = Path(server.root).resolve()
-    lines = ["# Generated by w4ve. Put this in your Caddyfile, under the site",
-             "# block for your domain. Caddy gets the certificate by itself.",
-             ""]
+    # 20-dic, clean Ubuntu: "put this under the site block for your domain"
+    # was one more thing to get wrong, and w4ve already knows the domain. With
+    # an https public address the whole site block comes out, ready to be the
+    # Caddyfile; without one, the inside of it, as before.
+    import fixes
+    host = next((urllib.parse.urlsplit(u).hostname for u in fixes.public_urls(server)
+                 if u.startswith("https://") and urllib.parse.urlsplit(u).hostname), None)
+    indent = "    " if host else ""
+    if host:
+        lines = ["# Generated by w4ve: a whole Caddyfile for this server's public address.",
+                 "# Save it as /etc/caddy/Caddyfile (or add it to yours) and reload Caddy.",
+                 "# Caddy gets the certificate by itself once the name points at this",
+                 "# machine and ports 80 and 443 are open.",
+                 "", f"{host} {{"]
+    else:
+        lines = ["# Generated by w4ve. Put this in your Caddyfile, inside the site",
+                 "# block for your domain. Caddy gets the certificate by itself.",
+                 "# (Set an https public address and `w4ve http caddy` writes the whole block.)",
+                 ""]
     for route in routes:
+        block = []
         if route["why"]:
-            lines.append(f"# {route['why']}")
+            block.append(f"# {route['why']}")
         matcher = route["path"]
         if route["serve"]:
             folder = (root / route["serve"]).as_posix()
-            lines.append(f"handle_path {matcher.rstrip('/')}/* {{")
-            lines.append(f"    root * {json.dumps(folder,ensure_ascii=False)}")
+            block.append(f"handle_path {matcher.rstrip('/')}/* {{")
+            block.append(f"    root * {json.dumps(folder,ensure_ascii=False)}")
             cache = {'immutable': 'public, max-age=604800, immutable', 'short': 'public, max-age=60'}.get(route['cache'],'no-store')
-            lines.append(f'    header Cache-Control "{cache}"')
-            lines.append("    file_server")
-            lines.append("}")
+            block.append(f'    header Cache-Control "{cache}"')
+            block.append("    file_server")
+            block.append("}")
         else:
-            lines.append(f"handle {matcher if route['exact'] else matcher + '*'} {{")
+            block.append(f"handle {matcher if route['exact'] else matcher + '*'} {{")
             if route["max_body"]:
-                lines.append(f"    request_body {{ max_size {route['max_body']} }}")
-            lines.append(f"    reverse_proxy {route['proxy']}")
-            lines.append("}")
+                # One line (`request_body { max_size 8m }`) is not valid
+                # Caddyfile: Caddy 2.6 stops at "Unexpected next token after
+                # '{' on same line" (20-dic, clean Ubuntu 24.04).
+                block.append("    request_body {")
+                block.append(f"        max_size {route['max_body']}")
+                block.append("    }")
+            block.append(f"    reverse_proxy {route['proxy']}")
+            block.append("}")
+        lines.extend(indent + line if line else line for line in block)
         lines.append("")
+    if host:
+        lines.append("}")
     return "\n".join(lines)
+
+
+PROBE_REASONS = {
+    "https_json_verified": "answers, and it is what was expected",
+    "https_status_verified": "answers with the expected status",
+    "invalid_https_endpoint": "this is not an https:// address without user, query or fragment",
+    "invalid_json": "answers, but not with JSON (is this the right path, like /hello?)",
+    "unexpected_status": "answers with a different status than expected",
+    "endpoint_not_ready": "answers that it is not ready",
+    "software_mismatch": "answers, but it is a different program",
+    "capability_unavailable": "answers, but that capability is off",
+    "certificate_verification_failed": "its certificate cannot be checked",
+    "tls_failed": "the secure connection failed",
+    "dns_failed": "that name does not resolve",
+    "timeout": "it did not answer in time",
+    "endpoint_unavailable": "nothing answers there",
+    "response_too_large": "the answer is too large to be a status",
+}
+
+
+def show_finding(finding, output=None):
+    """One known condition: the code and what is wrong, the fix, where to read more."""
+    output = output or Output()
+    kind = 'bad' if finding.level == 'problem' else 'warn'
+    output.write(output.mark(kind, finding.text()))
+    if finding.fix:
+        output.write(Out.dim("    fix: ") + finding.fix)
+    output.write(Out.dim(f"    why: {finding.more}"))
+
+
+def http_check_all(args):
+    """`w4ve http check`: every public route, asked the way a player's game asks."""
+    import fixes
+    server = need_server(args)
+    if server is None:
+        return 2
+    routes = http_routes(server)
+    if not routes:
+        say("no piece here asks for anything on the public side")
+        return 0
+    findings = fixes.check_permissions(server, routes)
+    base, results = fixes.check_routes(server, routes, ca_file=args.ca_file,
+                                       timeout=min(args.timeout, 10))
+    if base is None:
+        problem("no piece here has a public address yet (`w4ve configure <piece>`), "
+                "or give one: w4ve http check --url https://...")
+        return 2
+    say(f"Asking {base} for {len(routes)} route{'s' if len(routes) != 1 else ''}, like a player would")
+    for result in results:
+        mark = Out.sym('ok' if result.ok else 'bad')
+        say(f"  {mark} {result.path:<22} {result.said}")
+        if result.finding:
+            findings.append(result.finding)
+    seen = set()
+    for finding in findings:
+        key = (finding.code, finding.fix)
+        if key in seen:
+            continue
+        seen.add(key)
+        show_finding(finding)
+    bad = [r for r in results if not r.ok]
+    if not bad and not findings:
+        Output().card("Every public route answers", None)
+        return 0
+    Output().card(f"{len(bad)} of {len(results)} routes fail", None, kind='bad')
+    return 1
 
 
 def cmd_http(args, index):
     """Print the web server configuration the installed pieces need."""
     if args.flavour == 'check':
-        import httpprobe
-        if not args.url or args.out:
-            problem('http check requires --url and does not write a proxy configuration')
+        if args.out:
+            problem('http check does not write a proxy configuration')
             return 2
+        if not args.url:
+            return http_check_all(args)
+        import httpprobe
         result = httpprobe.check(args.url,expected_status=args.expected_status,software=args.expect_software or '',
             capabilities=args.capability or [],ca_file=args.ca_file,timeout=args.timeout,dry_run=args.dry_run)
-        print(json.dumps(result,sort_keys=True))
+        if getattr(args, 'json', False):
+            print(json.dumps(result,sort_keys=True))
+        else:
+            # 20-dic: a person got {"ok": false, "reason": "invalid_json"}.
+            said = PROBE_REASONS.get(result['reason'], result['reason'].replace('_', ' '))
+            status = f" (HTTP {result['status']})" if result.get('status') else ''
+            say(f"{Out.sym('ok' if result['ok'] else 'bad')} {args.url}: {said}{status}")
         return 0 if result['ok'] else 1
     server = need_server(args)
     if server is None:
@@ -4310,6 +4494,10 @@ def cmd_http(args, index):
         say("no piece here asks for anything on the public side")
         return 0
     text = (render_caddy if args.flavour == "caddy" else render_nginx)(server, routes)
+    # Said on stderr: `w4ve http caddy > Caddyfile` must stay a clean file.
+    import fixes
+    for finding in fixes.check_permissions(server, routes):
+        show_finding(finding, Output(sys.stderr))
     if args.out:
         if args.dry_run:
             note('preview only; no proxy file or deployment state written')
@@ -7350,7 +7538,8 @@ def build_parser():
     http_cmd.add_argument('--capability', action='append', help='require one enabled JSON capability; repeatable')
     http_cmd.add_argument('--expected-status', type=int, default=200, help='expected HTTP response status')
     http_cmd.add_argument('--ca-file', help='explicit CA bundle for a private deployment; hostname verification stays enabled')
-    http_cmd.add_argument('--timeout', type=float, default=5, help='timeout in seconds, at most10')
+    http_cmd.add_argument('--timeout', type=float, default=5, help='timeout in seconds, at most 10')
+    http_cmd.add_argument('--json', action='store_true', help='check --url: the raw JSON result, for scripts')
 
     storage = add("storage", cmd_storage, "what pieces are storing, and its ceiling")
     storage.add_argument("--purge", action="store_true",
@@ -7401,6 +7590,10 @@ def build_parser():
     doctor = add("doctor", cmd_doctor, "find what is wrong")
     doctor.add_argument("--json", action="store_true",
                         help="one JSON document (schema w4ve.doctor/1), for scripts")
+    doctor.add_argument("--fix", action="store_true",
+                        help="apply the fixes that are safe to apply, after asking")
+    doctor.add_argument("--offline", action="store_true",
+                        help="do not ask the public address anything")
 
     # The runtime half. None of it needs the catalog, and that matters: a
     # server has to be startable when GitHub is down.

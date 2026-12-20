@@ -29,7 +29,7 @@ def check(archive, tests_dir=None):
         release = prefix / "releases" / version
         imports = (
             "import sys; sys.path[:0] = " + repr([str(release), str(release / "sdk/python")])
-            + "; import runtime, package, worker, api, piecesettings, discover, rcon, pluginhost, serviceprep, sourceprep, httpprobe;"
+            + "; import runtime, package, worker, api, piecesettings, discover, rcon, pluginhost, serviceprep, sourceprep, httpprobe, fixes;"
             + " import identity, gameevents, mcdr, w4ve_plugin; print('installed modules imported')"
         )
         result = subprocess.run([sys.executable, "-I", "-c", imports], cwd=root,
