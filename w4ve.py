@@ -4100,6 +4100,19 @@ def _configure_pairing(server, pid, entry):
     try:
         result = configure(server, pid, entry["pairing"], server.settings_of(pid))
     except (ValueError, OSError) as exc:
+        if "HTTPS" in str(exc):
+            # 20-dic: "pairing requires a public HTTPS address without
+            # credentials/query/fragment" told a person nothing they could do.
+            import fixes
+            settings = server.settings_of(pid) or {}
+            show_finding(fixes.Finding(
+                "HTTPS-NEEDED",
+                f"community chat and pairing need an https:// address; {settings.get('public_url') or 'this one'} "
+                "is not, so they stay off (everything else still works)",
+                fix=f"w4ve configure {pid} --set public_url=https://... (a free name like "
+                    f"{fixes.suggested_address() or 'https://1-2-3-4.sslip.io'} works), or w4ve configure {pid} "
+                    "--set native_chat=no"))
+            return 1
         problem(f"{pid} pairing is not ready: {exc}")
         return 1
     if result["enabled"]:
