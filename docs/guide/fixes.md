@@ -13,8 +13,9 @@ paths and names), and prints the exact fix:
 The `why:` link lands on this page, on that code. Each section below says what
 you see, why it happens and how to fix it.
 
-**Where the codes show up:** `w4ve doctor`, `w4ve http check`, and the
-WaveChat hub's log and `/health`. Asking for help? Paste the code: it says
+**Where the codes show up:** `w4ve doctor`, `w4ve http check`, the WaveChat
+hub's log and `/health`, and in the game itself: when community chat is off,
+ops get the code, the fix and a link to this page when they join. Asking for help? Paste the code: it says
 more than a screenshot.
 
 **Let doctor do it:** `w4ve doctor --fix` applies the fixes that are safe to do

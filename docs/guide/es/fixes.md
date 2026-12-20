@@ -13,8 +13,10 @@ nombres) y te da el arreglo exacto:
 El enlace de `why:` cae en esta página, justo en ese código. Cada sección de
 abajo dice qué ves, por qué pasa y cómo se arregla.
 
-**Dónde aparecen los códigos:** `w4ve doctor`, `w4ve http check`, y el log y
-el `/health` del hub de WaveChat. ¿Vas a pedir ayuda? Pega el código:
+**Dónde aparecen los códigos:** `w4ve doctor`, `w4ve http check`, el log y el
+`/health` del hub de WaveChat, y dentro del juego: cuando el chat de comunidad
+está apagado, los ops reciben el código, el arreglo y el enlace a esta página
+al entrar. ¿Vas a pedir ayuda? Pega el código:
 dice más que una captura.
 
 **Que lo haga doctor:** `w4ve doctor --fix` aplica los arreglos que se pueden

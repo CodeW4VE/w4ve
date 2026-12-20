@@ -4105,16 +4105,20 @@ def _configure_pairing(server, pid, entry):
             # credentials/query/fragment" told a person nothing they could do.
             import fixes
             settings = server.settings_of(pid) or {}
-            show_finding(fixes.Finding(
+            finding = fixes.Finding(
                 "HTTPS-NEEDED",
                 f"community chat and pairing need an https:// address; {settings.get('public_url') or 'this one'} "
                 "is not, so they stay off (everything else still works)",
                 fix=f"w4ve configure {pid} --set public_url=https://... (a free name like "
                     f"{fixes.suggested_address() or 'https://1-2-3-4.sslip.io'} works), or w4ve configure {pid} "
-                    "--set native_chat=no"))
+                    "--set native_chat=no")
+            show_finding(finding)
+            _tell_companion(server, pid, f"{finding.text()}; fix: {finding.fix}")
             return 1
         problem(f"{pid} pairing is not ready: {exc}")
         return 1
+    # Paired, or community chat turned off on purpose: nothing for the ops to hear.
+    _tell_companion(server, pid, "")
     if result["enabled"]:
         # 4-nov: "paired this Minecraft instance and the local service" and
         # "restart the companion" meant nothing to a new admin.
@@ -4135,6 +4139,27 @@ def _configure_pairing(server, pid, entry):
             say(Out.dim(f"  In the shared chat this server shows as [{named}]. "
                         f"A name players recognise: `w4ve community label {named} <name>`"))
     return 0
+
+
+def _tell_companion(server, pid, problem_text):
+    """Leave the server mod the reason community chat is off, or clear it.
+
+    20-dic: with an http address W4VE pairs nothing, so the mod had no hub to
+    ask and the ops got a plain chat with no reason. The mod reads
+    `w4ve_problem` at start and tells ops on joining, with the fix and a link.
+    An empty reason is only written over one that is there: a server that never
+    had a problem keeps its file as it was.
+    """
+    if pid != 'wavechat-server':
+        return
+    from pairing import contained
+    try:
+        path = contained(server.root / server.game_dir, COMPANION_CONFIG)
+        if not problem_text and (not path.exists() or '"w4ve_problem"' not in path.read_text(encoding="utf-8")):
+            return
+        _companion_settings(path, options={"w4ve_problem": problem_text})
+    except (OSError, ValueError):
+        pass  # a missing in-game hint never stops configure
 
 
 # Folder names that say nothing in a chat line shared by several servers.

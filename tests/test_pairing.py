@@ -200,6 +200,46 @@ class ServerNameQuestionTests(unittest.TestCase):
         identity = json.loads((self.root / "w4ve/service/chat/native.json").read_text())
         return w4ve._current_server_name(self.server, identity), out.getvalue(), err.getvalue()
 
+    # 20-dic, prueba 2: with an http address nothing is paired, so the server
+    # mod had no hub to ask and the ops never heard why community chat was off.
+    def companion(self):
+        path = self.root / "server/config/wavechat/wavechat-server.json"
+        if not path.exists():
+            return None
+        lines = [l for l in path.read_text().splitlines() if not l.strip().startswith("//")]
+        return json.loads("\n".join(lines))
+
+    def configure_quietly(self, settings):
+        self.server.settings_of = lambda pid: settings
+        with mock.patch.object(w4ve.sys.stdin, "isatty", return_value=False), \
+                mock.patch.object(w4ve, "read_line", return_value=""), \
+                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            return w4ve._configure_pairing(self.server, "wavechat-server", {"pairing": SPEC})
+
+    def test_http_leaves_the_mod_the_reason_and_https_clears_it(self):
+        self.assertEqual(self.configure_quietly({"native_chat": True, "public_url": "http://203.0.113.7"}), 1)
+        said = self.companion()["w4ve_problem"]
+        self.assertTrue(said.startswith("[HTTPS-NEEDED] "), said)
+        self.assertIn("http://203.0.113.7", said)
+        self.assertIn("; fix: w4ve configure wavechat-server --set public_url=https://", said)
+        self.assertEqual(self.configure_quietly({"native_chat": True, "public_url": "https://chat.example.test"}), 0)
+        self.assertEqual(self.companion()["w4ve_problem"], "")
+
+    def test_turning_community_chat_off_clears_the_reason_and_keeps_the_admins_file(self):
+        path = self.root / "server/config/wavechat/wavechat-server.json"
+        path.parent.mkdir(parents=True)
+        path.write_text('{\n  // mine\n  "hub": "",\n  "check_replies": true\n}\n')
+        self.configure_quietly({"native_chat": True, "public_url": "http://203.0.113.7"})
+        self.assertIn("HTTPS-NEEDED", self.companion()["w4ve_problem"])
+        self.configure_quietly({"native_chat": False, "public_url": "http://203.0.113.7"})
+        self.assertEqual(self.companion()["w4ve_problem"], "")
+        self.assertIn("// mine", path.read_text())
+        self.assertTrue(self.companion()["check_replies"])
+
+    def test_a_server_that_never_had_a_problem_gets_no_new_file(self):
+        self.assertEqual(self.configure_quietly({"native_chat": True, "public_url": "https://chat.example.test"}), 0)
+        self.assertIsNone(self.companion())
+
     def test_a_generic_folder_name_is_asked_and_saved(self):
         name, out, err = self.pair(["Mal Nombre!", "survival"])
         self.assertEqual(name, "survival")
