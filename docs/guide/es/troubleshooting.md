@@ -49,8 +49,9 @@ después `w4ve run` otra vez.
 
 ## "waits for restart" no se quita nunca
 
-Las piezas nuevas se cargan cuando arranca Minecraft. W4VE nunca reinicia
-solo, así que te esperan: `w4ve restart` cuando le convenga a tus jugadores.
+Las piezas nuevas se cargan cuando arranca Minecraft. W4VE no reinicia solo
+(solo a la hora de tu `[schedule]`, si no hay nadie), así que te esperan:
+`w4ve restart` cuando le convenga a tus jugadores.
 
 ## Java está mal o no está
 

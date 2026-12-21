@@ -47,8 +47,26 @@ w4ve status                  # muestra "waits for restart" al lado de las piezas
 w4ve restart                 # guarda, apaga y vuelve a arrancar
 ```
 
-W4VE nunca reinicia por su cuenta. ¿Quieres avisarle a los jugadores antes?
-Dilo por la consola y después reinicia.
+W4VE no reinicia por su cuenta salvo que se lo pidas. ¿Quieres avisarle a los
+jugadores antes? Dilo por la consola y después reinicia.
+
+### Todos los días, cuando no hay nadie
+
+```toml
+# w4ve.toml
+[schedule]
+restart = "05:00"            # o ["05:00", "17:00"]; con la hora de esta máquina
+```
+
+A esa hora, si el server está vacío, W4VE lo reinicia. Si hay alguien (un bot
+de Carpet cuenta: es la granja de alguien), deja pasar ese día: sin avisos, sin
+cuenta regresiva, sin echar a nadie. El próximo reinicio es al día siguiente, o
+el que hagas tú. Si W4VE no puede saber quién está (sin RCON, y el server lo
+tomó de otro guardián), no adivina: se lo salta.
+
+```sh
+w4ve schedule                # las horas, la próxima y qué pasó la última vez
+```
 
 ## Ver la consola
 

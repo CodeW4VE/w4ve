@@ -33,6 +33,7 @@ this page is for when you need the exact behaviour.
 | `sync` | leave the server exactly as `w4ve.toml` says |
 | `btw <text>` | a dated note in the server's logbook (`status` shows the latest) |
 | `start` / `restart` / `stop` | Minecraft with the guardian already up; `restart` saves first and loads what waits for a restart; `stop --guardian` stops everything |
+| `schedule` | when Minecraft restarts on its own: `[schedule] restart = "05:00"` in w4ve.toml, only with nobody on |
 | `console` | attach to the live console |
 | `logs` | the console (`-f` to follow), or `--journal` for what the guardian did |
 | `migrate mcdr <step>` | `inspect`, `plan`, `cutover`, `verify`, `rollback`, `status` |
@@ -566,9 +567,10 @@ a small convenience, it is obviously fine in the case they are looking at, and
 a line of this file quietly stops being true.
 
 
-- **It never restarts your server.** It tells you what is pending and offers to
-  run the restart command from your `w4ve.toml`. Restarting a server with people
-  on it without asking is not a feature.
+- **It never restarts your server with people on it.** It tells you what is
+  pending and waits for `w4ve restart`. The only restart it does on its own is
+  the `[schedule]` you write, and only when the server is empty: restarting a
+  server with people on it without asking is not a feature.
 - **It never deletes what it did not install.** `sync` reports files it does not
   manage. Guessing that a file is garbage is how you lose a world.
 - **Jars go to `mods/`**, where Fabric expects them, not into a private folder.

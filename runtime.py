@@ -1145,6 +1145,11 @@ class Guardian:
                     continue
                 area["last_purge"] = moment
                 self._purge_storage(area)
+            if self._schedule_due(moment):
+                # Its own thread: a stop can take the full grace, and the
+                # timers must not wait ninety seconds for it.
+                threading.Thread(target=self.scheduled_restart, args=(moment,),
+                                 daemon=True).start()
             self.stopping.wait(1.0)
 
     def _run_timer(self, timer):
@@ -1184,6 +1189,107 @@ class Guardian:
         if timer["streak"] == 1 or timer["streak"] % 60 == 0:
             self.log("timer %s failed (%d in a row): %s"
                      % (timer["name"], timer["streak"], timer["last_error"]))
+
+    # ------------------------------------------------------- scheduled restart
+
+    def set_restart_schedule(self, times):
+        """`[schedule] restart = "05:00"`: Minecraft down and up at that hour, if nobody is on.
+
+        Nobody on is the whole rule (decided 20-dic). With people on it does
+        not warn, wait or try again later: it lets that day go, and the
+        restart happens when somebody needs one by hand. A countdown in chat
+        that kicks people out of their own server is the thing this avoids.
+        """
+        self.restart_schedule = {
+            "times": ["%02d:%02d" % t for t in times],
+            "clock": list(times),
+            "next": next_clock_time(times, time.time()) if times else None,
+            "last": None,
+            "last_result": "",
+        }
+        return self.restart_schedule
+
+    def _schedule_due(self, moment):
+        plan = getattr(self, "restart_schedule", None)
+        if not plan or plan["next"] is None or moment < plan["next"]:
+            return False
+        # Missed by hours (the machine slept, the clock jumped): not a reason
+        # to restart now at some random time. The next one is the next one.
+        late = moment - plan["next"]
+        plan["next"] = next_clock_time(plan["clock"], moment)
+        if late > 3600:
+            self._schedule_note(moment, "skipped: the guardian was not awake at that hour")
+            return False
+        return True
+
+    def _schedule_note(self, moment, result):
+        plan = self.restart_schedule
+        plan["last"] = moment
+        plan["last_result"] = result
+        self.log("scheduled restart %s" % result)
+
+    def who_is_on(self, proc):
+        """Names on the server, or None when it cannot be known for sure.
+
+        RCON's `list` first: it is Minecraft saying it. The roster read off
+        the console only counts if this guardian started the server, because
+        then it saw every login; a server it took over or adopted has people it
+        never saw arrive. Bots count as people here: a Carpet bot left running
+        a farm is somebody's farm, and a restart takes it away.
+        """
+        try:
+            console, _why = proc.rcon()
+        except Exception:                     # noqa: BLE001 - fall back to the roster
+            console = None
+        if console is not None:
+            try:
+                answer = console.command("list")
+            except Exception:                 # noqa: BLE001
+                answer = None
+            finally:
+                try:
+                    console.close()
+                except Exception:             # noqa: BLE001
+                    pass
+            names = names_from_list(answer)
+            if names is not None:
+                return names
+        if proc.proc is None:
+            return None
+        with self.roster_lock:
+            if self.roster is None:
+                return None
+            return [p["name"] for p in self.roster.players()]
+
+    def scheduled_restart(self, moment=None):
+        """What happens at the hour. Returns what it did, also written to the journal."""
+        moment = time.time() if moment is None else moment
+        proc = self.watched.get("server")
+        if proc is None or proc.state != "running" or not alive(proc.pid, proc.starttime):
+            self._schedule_note(moment, "skipped: Minecraft is not running")
+            return "not running"
+        if proc.ready is False or proc.state == "starting":
+            self._schedule_note(moment, "skipped: Minecraft is still starting")
+            return "starting"
+        names = self.who_is_on(proc)
+        if names is None:
+            self._schedule_note(moment, "skipped: cannot tell who is on (no RCON, and this guardian did not start the server)")
+            return "unknown"
+        if names:
+            self._schedule_note(moment, "skipped: %d on (%s); it waits for a restart by hand"
+                                % (len(names), ", ".join(names[:5]) + (" ..." if len(names) > 5 else "")))
+            return "people"
+        self._schedule_note(moment, "now: nobody on")
+        # What MCDR's restart_server does: under --exit-with-server a stop
+        # would otherwise take the guardian (and the container) down with it.
+        proc.keep_guardian = True
+        ok, message = proc.stop()
+        self.log("scheduled restart: %s" % message)
+        if self.stopping.is_set():
+            return "stopping"
+        ok, message = proc.start()
+        self.log("scheduled restart: %s" % message)
+        return "restarted" if ok else "failed"
 
     def _purge_storage(self, area):
         quota = parse_size(area["quota"]) if area["quota"] else None
@@ -1719,6 +1825,9 @@ class Guardian:
             if self.workers is not None:
                 answer["workers"] = self.workers.status()
             return answer
+        if cmd == "schedule":
+            plan = getattr(self, "restart_schedule", None)
+            return {"ok": True, "restart": dict(plan, clock=None) if plan else None}
         if cmd == "reload":
             # w4ve.toml changed under a running guardian (a piece was
             # installed or removed). Without this, a service installed after
@@ -1836,10 +1945,13 @@ class Guardian:
                                        if n not in inherited]
         thread = threading.Thread(target=self.serve, daemon=True)
         thread.start()
+        # Its own thread: housekeeping must never be able to delay the
+        # guardian noticing that the server died. Always, not only with timers
+        # or storage: a `[schedule]` can arrive later with a reload, and the
+        # first one tried on the banco (21-dic) never fired because a server
+        # with no timers had no housekeeping thread to notice the hour.
+        threading.Thread(target=self._housekeeping, daemon=True).start()
         if self.timers or self.storage:
-            # Its own thread: housekeeping must never be able to delay the
-            # guardian noticing that the server died.
-            threading.Thread(target=self._housekeeping, daemon=True).start()
             self.log("housekeeping: %d timers, %d storage areas"
                      % (len(self.timers), len(self.storage)))
 
@@ -2091,6 +2203,61 @@ def timers_from(config):
             "why": entry.get("why", ""),
         })
     return out
+
+
+def parse_clock(text):
+    """`"05:00"` -> (5, 0); anything else -> None."""
+    match = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(text))
+    if not match:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if hour > 23 or minute > 59:
+        return None
+    return hour, minute
+
+
+def restart_times_from(config):
+    """`[schedule] restart = "05:00"` (or a list of hours). Returns (times, bad entries)."""
+    raw = (config.get("schedule") or {}).get("restart")
+    if raw in (None, "", []):
+        return [], []
+    entries = raw if isinstance(raw, list) else [raw]
+    times, bad = [], []
+    for entry in entries:
+        clock = parse_clock(entry)
+        if clock is None:
+            bad.append(str(entry))
+        elif clock not in times:
+            times.append(clock)
+    return sorted(times), bad
+
+
+def next_clock_time(times, after):
+    """The first of these local hours strictly after `after` (a timestamp)."""
+    base = datetime.fromtimestamp(after)
+    best = None
+    for days in (0, 1, 2):
+        for hour, minute in times:
+            day = datetime.fromordinal(base.toordinal() + days)
+            candidate = day.replace(hour=hour, minute=minute).timestamp()
+            if candidate > after and (best is None or candidate < best):
+                best = candidate
+        if best is not None:
+            return best
+    return best
+
+
+def names_from_list(answer):
+    """The names in what `list` answered, or None if it was not that answer."""
+    match = re.search(r"There are (\d+) of a max(?: of)? \d+ players online:(.*)",
+                      answer or "", re.S)
+    if match is None:
+        return None
+    names = [n.strip() for n in match.group(2).split(",") if n.strip()]
+    if int(match.group(1)) and not names:
+        # A count with no names (a plugin that hides them): people, unnamed.
+        return ["%s players" % match.group(1)]
+    return names
 
 
 def storage_from(config):

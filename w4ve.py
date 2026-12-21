@@ -6719,7 +6719,21 @@ def runtime_pieces(server, rt):
         guardian.add_storage(area["name"], area["dir"], quota=area.get("quota"),
                              keep=area.get("keep"), by=area.get("by", "mtime"),
                              why=area.get("why", ""))
+    apply_schedule(server, rt, guardian)
     return guardian, command
+
+
+def apply_schedule(server, rt, guardian):
+    """`[schedule]` in w4ve.toml to the guardian. Says so when an hour does not parse."""
+    if not hasattr(guardian, "set_restart_schedule"):
+        return
+    times, bad = rt.restart_times_from(server.config)
+    for entry in bad:
+        problem(f'[schedule] restart = "{entry}" is not an hour like "05:00"; ignored')
+    current = getattr(guardian, "restart_schedule", None)
+    if current and current.get("times") == ["%02d:%02d" % t for t in times]:
+        return
+    guardian.set_restart_schedule(times)
 
 
 def register_service(server, rt, guardian, service, module=None):
@@ -6769,6 +6783,7 @@ def reload_services(root, rt, guardian, restart=()):
     """
     server = Server(root)
     guardian.config = server.config
+    apply_schedule(server, rt, guardian)
     module = settings_module()
     wanted = {s["name"]: s for s in rt.services_from(server.config)}
     started, skipped, removed = [], {}, []
@@ -7407,6 +7422,42 @@ def reload_guardian(server, client, quiet=False, restart=()):
     return reply
 
 
+def cmd_schedule(args, index):
+    """What `[schedule]` says, and what the running guardian did with it last time."""
+    rt = need_runtime()
+    if rt is None:
+        return 2
+    server = need_server(args)
+    times, bad = rt.restart_times_from(server.config)
+    for entry in bad:
+        problem(f'[schedule] restart = "{entry}" is not an hour like "05:00"; ignored')
+    if not times:
+        say("No scheduled restart. Minecraft restarts only when you ask.")
+        note('To restart it every day at 5 in the morning when nobody is on, add to w4ve.toml:')
+        say('  [schedule]')
+        say('  restart = "05:00"')
+        return 0
+    hours = ", ".join("%02d:%02d" % t for t in times)
+    say(f"Restart at {hours} (this machine's time), only if nobody is on.")
+    say(Out.dim("  With people on it lets that day go: no warnings, no kicking anyone."))
+    client = rt.Client(server.root)
+    if not client.connected():
+        note("W4VE is not running here, so nothing will happen until `w4ve run`.")
+        return 0
+    plan = client.call({"cmd": "schedule"}).get("restart")
+    if plan is None:
+        note("The running W4VE is older than this and has no schedule: `w4ve run --take-over` to update it.")
+        return 0
+    if plan.get("times") != ["%02d:%02d" % t for t in times]:
+        reload_guardian(server, client, quiet=True)
+        plan = client.call({"cmd": "schedule"}).get("restart") or plan
+    if plan.get("next"):
+        say(f"Next: {time.strftime('%a %d %b %H:%M', time.localtime(plan['next']))}")
+    if plan.get("last"):
+        say(f"Last: {time.strftime('%a %d %b %H:%M', time.localtime(plan['last']))}, {plan.get('last_result')}")
+    return 0
+
+
 def cmd_stop(args, index):
     rt = need_runtime()
     if rt is None:
@@ -7933,6 +7984,8 @@ def build_parser():
     restart = add("restart", cmd_restart, "stop and start Minecraft, saving first; loads what waits for a restart")
     restart.add_argument("--grace", type=int, default=90,
                          help="seconds to wait before escalating (default: 90)")
+
+    add("schedule", cmd_schedule, "when Minecraft restarts on its own ([schedule] in w4ve.toml)")
 
     stop = add("stop", cmd_stop, "stop the server, saving first")
     stop.add_argument("process", nargs="?", default="server",

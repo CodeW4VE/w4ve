@@ -46,8 +46,9 @@ purpose: `w4ve logs --journal` shows the crashes. Fix the cause, then
 
 ## "waits for restart" never goes away
 
-New pieces load when Minecraft starts. W4VE never restarts by itself, so they
-wait for you: `w4ve restart` when it suits your players.
+New pieces load when Minecraft starts. W4VE does not restart by itself (only at
+your `[schedule]` hour, if nobody is on), so they wait for you: `w4ve restart`
+when it suits your players.
 
 ## Java is wrong or missing
 

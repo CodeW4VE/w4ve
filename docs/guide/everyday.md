@@ -47,8 +47,26 @@ w4ve status                  # shows "waits for restart" next to new pieces
 w4ve restart                 # saves, stops, starts again
 ```
 
-W4VE never restarts on its own. Want to warn players first? Say it in the
-console, then restart.
+W4VE does not restart on its own unless you ask for it. Want to warn players
+first? Say it in the console, then restart.
+
+### Every day, when nobody is on
+
+```toml
+# w4ve.toml
+[schedule]
+restart = "05:00"            # or ["05:00", "17:00"]; this machine's clock
+```
+
+At that hour, if the server is empty, W4VE restarts it. If anyone is on (a
+Carpet bot counts: it is somebody's farm), it lets that day go: no warnings,
+no countdown, nobody kicked. The next restart is the next day, or yours.
+If W4VE cannot tell who is on (no RCON, and it took the server over from
+another guardian), it does not guess: it skips.
+
+```sh
+w4ve schedule                # the hours, the next one, and what happened last time
+```
 
 ## Look at the console
 
