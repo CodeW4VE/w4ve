@@ -605,36 +605,94 @@ class Watched:
     # ------------------------------------------------------------- background
 
     def _read_console(self):
-        console = open(str(self.console_path), "a", buffering=1)
+        """Drain the server's stdout for as long as the server lives.
+
+        Nothing that goes wrong with one line may stop the reading. When this
+        loop ends, nobody reads the pipe any more: it fills (64 KiB) and the
+        server freezes the next time it writes to its console, minutes or
+        hours later. On 21-dic the disk filled for three minutes, writing
+        the console file raised ENOSPC, and seven servers froze one after
+        another while the disk had long had room again. So a console file
+        that cannot be written is closed and tried again later, and a line
+        that breaks a watch, a plugin or the handler is journaled and skipped.
+        """
+        console = self._open_console()
+        retry_at = 0.0
         try:
             for line in self.stdout:
                 line = line.rstrip("\n")
-                if console.tell() > CONSOLE_CAP:
-                    console.close()
-                    self.console_path.replace(
-                        self.console_path.with_suffix(".log.1"))
-                    console = open(str(self.console_path), "a", buffering=1)
-                console.write(line + "\n")
-                self.guardian.broadcast(self.name, line)
-                self._check_watches(line)
-                # Handed over, never called here: plugins run on their own
-                # thread so a slow one cannot delay the guardian noticing that
-                # the server is ready, or that it died.
-                self.guardian.feed_plugins(self.name, line)
-                if self.handler:
-                    if self.state == "starting" and self.handler.ready(line):
-                        self.ready = True
-                        self._become("running", "server says it is ready")
-                        ready_callback = getattr(self.guardian, 'on_server_ready', None)
-                        if ready_callback:
-                            threading.Thread(target=ready_callback, daemon=True).start()
-                    elif self.handler.stopping(line) and not self.asked_to_stop:
-                        self.asked_to_stop = True
-                        self._become("stopping", "the server decided to stop")
+                if console is None and time.time() >= retry_at:
+                    console = self._open_console()
+                if console is not None:
+                    try:
+                        if console.tell() > CONSOLE_CAP:
+                            console.close()
+                            console = None
+                            self.console_path.replace(
+                                self.console_path.with_suffix(".log.1"))
+                            console = open(str(self.console_path), "a", buffering=1)
+                        console.write(line + "\n")
+                    except (OSError, ValueError) as e:
+                        self._console_failed(console, e)
+                        console = None
+                        retry_at = time.time() + 30
+                try:
+                    self._handle_line(line)
+                except Exception as e:
+                    self._journal_quietly("%s: a console line broke %s: %s"
+                                          % (self.name, type(e).__name__, e))
         except (ValueError, OSError):
+            # The pipe itself: the server is gone.
             pass
         finally:
-            console.close()
+            if console is not None:
+                try:
+                    console.close()
+                except OSError:
+                    pass
+
+    def _open_console(self):
+        try:
+            return open(str(self.console_path), "a", buffering=1)
+        except OSError as e:
+            self._console_failed(None, e)
+            return None
+
+    def _console_failed(self, console, error):
+        if console is not None:
+            try:
+                console.close()
+            except (OSError, ValueError):
+                pass
+        self._journal_quietly("%s: cannot write %s (%s); still reading the "
+                              "console, trying the file again in 30 s"
+                              % (self.name, self.console_path.name, error))
+
+    def _journal_quietly(self, text):
+        # The journal lives on the same disk: when that is full this fails too,
+        # and that must not be the thing that stops the reading.
+        try:
+            self.guardian.log(text)
+        except Exception:
+            pass
+
+    def _handle_line(self, line):
+        self.guardian.broadcast(self.name, line)
+        self._check_watches(line)
+        # Handed over, never called here: plugins run on their own
+        # thread so a slow one cannot delay the guardian noticing that
+        # the server is ready, or that it died.
+        self.guardian.feed_plugins(self.name, line)
+        if self.handler:
+            if self.state == "starting" and self.handler.ready(line):
+                self.ready = True
+                self._become("running", "server says it is ready")
+                ready_callback = getattr(self.guardian, 'on_server_ready', None)
+                if ready_callback:
+                    threading.Thread(target=ready_callback, daemon=True).start()
+            elif self.handler.stopping(line) and not self.asked_to_stop:
+                self.asked_to_stop = True
+                self._become("stopping", "the server decided to stop")
 
     def _check_watches(self, line):
         """Act on the lines a piece told us to look for.
