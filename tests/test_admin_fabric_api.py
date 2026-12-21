@@ -45,6 +45,22 @@ class FabricDependencyTests(unittest.TestCase):
             self.assertEqual(download_mock.call_args.args[0], 'https://cdn.modrinth.com/fixture.jar')
             self.assertIn('1.21.1', fetch.call_args.args[0])
             self.assertEqual(len(list((root / 'mods').glob('*.jar'))), 1)
+            # Written down as W4VE's, so doctor does not call it a stranger (21-dic).
+            again = w4ve.Server(root)
+            entry = again.state['pieces']['fabric-api']
+            self.assertEqual((entry['source'], entry['version'], entry['file']), ('dependency', '1.0', first.name))
+            self.assertEqual(again.pins.get('fabric-api'), '1.0')
+
+    def test_a_jar_that_was_already_there_stays_the_owners(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'w4ve.toml').write_text('[server]\nmc="1.21.1"\nkind="server"\n')
+            (root / 'mods').mkdir()
+            with zipfile.ZipFile(root / 'mods/fabric-api-mine.jar', 'w') as jar:
+                jar.writestr('fabric.mod.json', json.dumps({'id': 'fabric-api', 'version': '9', 'environment': '*', 'depends': {'minecraft': '1.21.1'}}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                sourceprep.ensure_fabric_api(w4ve.Server(root))
+            self.assertNotIn('fabric-api', w4ve.Server(root).state.get('pieces', {}))
 
     def test_an_unfiltered_list_falls_back_to_the_version_name(self):
         """3-nov-2026: Modrinth ignored the filter and every game_versions was empty."""

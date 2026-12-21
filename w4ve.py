@@ -1970,7 +1970,7 @@ def cmd_adopt(args, index):
     if not args.dry_run:
         server.save_state()
         say()
-        say(f"{Out.sym('ok')} adopted {updated} pieces into {server.config_path.name}")
+        say(f"{Out.sym('ok')} adopted {updated} piece{'' if updated == 1 else 's'} into {server.config_path.name}")
     else:
         say(Out.dim("\ndry run, nothing was written"))
     return 0
@@ -2009,7 +2009,7 @@ def cmd_list(args, index):
     for pid, latest, kind, summary, mark in rows:
         line = f"{Out.bold(pid.ljust(width))}  {latest:<12} {kind:<12} {summary[:60]}"
         say(line + (f"  {mark}" if mark else ""))
-    say(Out.dim(f"\n{len(rows)} pieces"))
+    say(Out.dim(f"\n{len(rows)} piece{'' if len(rows) == 1 else 's'}"))
     return 0
 
 

@@ -69,7 +69,33 @@ def ensure_fabric_api(server):
         raise ValueError('Fabric API destination already exists; preserve it for review')
     atomic_write(destination, data, 0o644, replace=False)
     w4ve.say('added Fabric API ' + reviewed['version'] + ' to mods/ (verified)')
+    record_dependency(server, 'fabric-api', destination, reviewed['version'])
     return destination
+
+
+def record_dependency(server, pid, path, version):
+    """Write down a jar W4VE put in mods/ itself, the way `w4ve adopt` would.
+
+    Unwritten, `doctor` on a server made five minutes earlier said "1 of 2 jars
+    were not installed by w4ve" about the Fabric API that W4VE had just added
+    (found installing WaveChat on a clean Ubuntu, 21-dic). A jar that was
+    already there is left as it was: that one is the owner's.
+    """
+    import time
+    import w4ve
+    pieces = server.state.setdefault('pieces', {})
+    if pid in pieces:
+        return
+    pieces[pid] = {
+        'version': version,
+        'file': path.name,
+        'path': str(path.relative_to(server.root)),
+        'sha256': w4ve.sha256_of(path),
+        'source': 'dependency',
+        'installed_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+    }
+    server.set_pin(pid, version)
+    server.save_state()
 
 
 def artifact(path, expected_id, minecraft):
