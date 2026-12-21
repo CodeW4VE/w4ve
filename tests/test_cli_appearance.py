@@ -37,7 +37,7 @@ class CliAppearanceTests(unittest.TestCase):
                 'settings': [{'name': 'address', 'required': True, 'type': 'url', 'help': 'Chat address'}]}
         with contextlib.redirect_stdout(io.StringIO()) as stream:
             w4ve.installation_card(server, mock.Mock(dry_run=False), 1)
-        self.assertIn('1 pieces installed', stream.getvalue())
+        self.assertIn('1 piece installed', stream.getvalue())
         self.assertIn('w4ve configure demo', stream.getvalue())
 
     def test_json_is_one_document_even_in_a_terminal_at_sixty_columns(self):

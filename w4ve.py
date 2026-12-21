@@ -280,6 +280,21 @@ def mc_versions_in(filename):
     return [t for t in VERSION_TOKEN.findall(filename) if looks_like_mc(t)]
 
 
+def nearest_of_line(versions, mc):
+    """The closest version of mc's own line at or below it, or None.
+
+    `1.21` for a `1.21.1` server: the same rule as the WaveChat jar a hub
+    offers. Only ever a candidate; the jar's own `depends.minecraft` decides
+    once it is here (install_one checks it before keeping the file).
+    """
+    if not mc:
+        return None
+    family = ".".join(str(mc).split(".")[:2])
+    near = [v for v in versions
+            if (v == family or v.startswith(family + ".")) and vtuple(v) <= vtuple(mc)]
+    return max(near, key=vtuple) if near else None
+
+
 def name_mentions_mc(filename, mc):
     """True when a file name carries exactly this Minecraft version.
 
@@ -861,6 +876,13 @@ def pick_release(piece, want=None, mc=None):
             return exact[0], None
         if unknown:
             return unknown[0], None
+        # 20-dic: w4ve-companion ships one `+1.21` jar that says `>=1.21`
+        # inside, and a 1.21.1 server was told there was nothing for it.
+        for release in stable:
+            listed = list(release.get("minecraft") or ()) + [
+                v for f in release.get("files", []) for v in mc_versions_in(f["name"])]
+            if nearest_of_line(listed, mc):
+                return release, None
         return None, f"no release for Minecraft {mc}"
     return stable[0], None
 
@@ -879,6 +901,9 @@ def pick_file(piece, release, mc=None, explicit=None):
         return files[0], None
     if mc:
         tagged = [f for f in files if name_mentions_mc(f["name"], mc)]
+        if not tagged:
+            near = nearest_of_line([v for f in files for v in mc_versions_in(f["name"])], mc)
+            tagged = [f for f in files if near and near in mc_versions_in(f["name"])]
         if tagged:
             files = tagged
     if len(files) > 1:
@@ -1234,6 +1259,12 @@ def install_one(server, index, pid, want=None, explicit_file=None,
                            asset.get("hashes"), quiet=quiet)
     if err:
         return False, f"{pid}: {err}"
+    if destination.suffix == ".jar":
+        refused = refuse_jar(server, destination, current)
+        if refused:
+            with contextlib.suppress(OSError):
+                destination.unlink()
+            return False, f"{pid}: {refused}"
 
     # Remove the file the previous version left behind, but only if it is not
     # the one we just wrote (same name, new content, happens on reinstalls).
@@ -1262,6 +1293,42 @@ def install_one(server, index, pid, want=None, explicit_file=None,
                  f"{Out.dim('(' + how + ')')}"
 
 
+def jars_in_mods(server, skip=()):
+    """(file, mod id) of every jar in mods/, by what the jars say."""
+    mods = server.root / install_dir_for({"type": "fabric-mod"}, server)
+    out = []
+    if mods.is_dir():
+        for jar in sorted(mods.glob("*.jar")):
+            if jar.resolve() in skip:
+                continue
+            out.append((jar, (read_file_meta(jar) or {}).get("id")))
+    return out
+
+
+def refuse_jar(server, jar, current=None):
+    """Why a jar just downloaded must not stay, or None.
+
+    The two ways a catalog install used to break a server (banco, 20-dic): a
+    jar for a Minecraft it does not declare, and a second copy of a mod that
+    was already in mods/ without w4ve knowing (WaveChat brings fabric-api).
+    """
+    meta = read_file_meta(jar) or {}
+    if server.mc and mod_declares_mc(meta.get("mc"), server.mc) is False:
+        return (f"{jar.name} declares Minecraft {meta['mc']} and this server is "
+                f"{server.mc}; nothing was changed")
+    if meta.get("id"):
+        mine = {jar.resolve()}
+        if current:
+            mine.add((server.root / current["path"]).resolve())
+        twins = [other.name for other, mod in jars_in_mods(server, mine)
+                 if mod == meta["id"]]
+        if twins:
+            return (f"mods/ already has it as {', '.join(twins)}, which w4ve did not "
+                    f"install; `w4ve adopt` lets w4ve look after that one, or remove "
+                    f"it and install again")
+    return None
+
+
 def resolve_deps(index, pids, server):
     """Requirements the server does not have yet. One level, on purpose: the
     day this needs backtracking, the catalog is the thing that is wrong."""
@@ -1273,6 +1340,11 @@ def resolve_deps(index, pids, server):
             continue
         for dep in piece.get("requires", []):
             if dep in seen or server.installed(dep) or dep in server.pins:
+                continue
+            # Already in mods/ by hand or by another piece (WaveChat puts
+            # fabric-api there): it is present, so it is not missing.
+            dep_mod = (index["pieces"].get(dep) or {}).get("mod_id", dep)
+            if any(mod == dep_mod for _, mod in jars_in_mods(server)):
                 continue
             if index["pieces"].get(dep, {}).get("type") in NOT_INSTALLABLE:
                 continue
@@ -2065,7 +2137,16 @@ def cmd_install(args, index):
     changed = 0
     installed = []
     skipped = []
+    asked = set(targets)
     for number, (pid, version) in enumerate(wanted.items(), 1):
+        needed_by = [p for p in asked
+                     if pid in ((index["pieces"].get(p) or {}).get("requires") or ())]
+        if pid not in asked and needed_by and all(p in skipped for p in needed_by):
+            # 20-dic: the companion was skipped and its fabric-api was still
+            # installed, with a restart, for nothing.
+            say(f"{Out.warn('skip')}  {pid}: only {', '.join(needed_by)} needed it")
+            skipped.append(pid)
+            continue
         try:
             with task(('Checking ' if args.dry_run else 'Installing ') + pid,
                       number, len(wanted)) as progress:
@@ -2093,6 +2174,11 @@ def cmd_install(args, index):
     offer_configure(server, installed, args, index)
     result = report_pending(server, changed, args)
     if not result:
+        if skipped and not args.dry_run:
+            Output().card(f"{changed} installed; not installed: {', '.join(skipped)} "
+                          f"(the line{'s' if len(skipped) != 1 else ''} above say{'' if len(skipped) != 1 else 's'} why)",
+                          None, kind='bad')
+            return 1
         installation_card(Server(server.root), args, changed)
     return result
 
@@ -2105,7 +2191,8 @@ def installation_card(server, args, changed=None):
     if args.dry_run:
         Output().card('Installation plan checked; no files changed', journey_next(server))
         return
-    finish_change(server, 'Installed' if changed is None else f'{changed} pieces installed or updated',
+    finish_change(server, 'Installed' if changed is None
+                  else f"{changed} piece{'s' if changed != 1 else ''} installed or updated",
                   pids=list(JUST_INSTALLED))
 
 

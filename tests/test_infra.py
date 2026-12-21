@@ -518,6 +518,75 @@ class ReadingCase(unittest.TestCase):
         self.assertEqual(parsed["services"]["api"]["env"], {"A": "b"})
 
 
+def a_jar(path, mod_id, mc):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as jar:
+        jar.writestr("fabric.mod.json", json.dumps(
+            {"id": mod_id, "version": "1.0.0", "depends": {"minecraft": mc}}))
+    return path
+
+
+class CatalogJarCase(unittest.TestCase):
+    """A mod from the catalog on a real-shaped server (banco, 20-dic).
+
+    w4ve-companion ships one `+1.21` jar that says `>=1.21` inside: a 1.21.1
+    server was told there was nothing for it, installed its fabric-api anyway
+    next to the one WaveChat had put there, restarted, and said installed."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="w4ve-jar-"))
+        self.server = a_server(self.tmp)
+        toml = self.server.root / "w4ve.toml"
+        toml.write_text(toml.read_text().replace('mc = "1.21"', 'mc = "1.21.1"'))
+        self.server = w4ve.Server(self.server.root)
+        self.src = self.tmp / "src"
+
+    def index_with(self, name, mod_id, declares, listed):
+        jar = a_jar(self.src / name, mod_id, declares)
+        sources = a_jar(self.src / name.replace(".jar", "-sources.jar"), mod_id, declares)
+        files = [{"name": f.name, "url": f.as_uri(), "minecraft": listed} for f in (sources, jar)]
+        return {"schema": 1, "profiles": {}, "pieces": {
+            "comp": {"id": "comp", "name": "C", "type": "fabric-mod", "side": "server",
+                     "summary": "s", "mc": ">=1.21", "requires": ["fabric-api"],
+                     "releases": [{"version": "1.1.0", "source": "github",
+                                   "minecraft": listed, "files": files}]},
+            "fabric-api": {"id": "fabric-api", "name": "F", "type": "fabric-mod",
+                           "side": "server", "summary": "s", "mc": "*", "releases": []}}}
+
+    def test_a_1_21_jar_that_covers_1_21_1_is_installed_there(self):
+        index = self.index_with("comp-1.1.0+1.21.jar", "comp", ">=1.21", ["1.21"])
+        changed, message = w4ve.install_one(self.server, index, "comp", quiet=True)
+        self.assertTrue(changed, message)
+        self.assertTrue((self.server.root / "server/mods/comp-1.1.0+1.21.jar").exists())
+
+    def test_a_jar_that_does_not_cover_this_minecraft_is_not_kept(self):
+        index = self.index_with("comp-1.1.0+1.21.jar", "comp", "1.21", ["1.21"])
+        changed, message = w4ve.install_one(self.server, index, "comp", quiet=True)
+        self.assertFalse(changed)
+        self.assertIn("declares Minecraft 1.21", message)
+        self.assertEqual(list((self.server.root / "server/mods").glob("*.jar")), [])
+
+    def test_another_line_is_never_offered(self):
+        index = self.index_with("comp-1.1.0+1.20.jar", "comp", ">=1.20", ["1.20"])
+        changed, message = w4ve.install_one(self.server, index, "comp", quiet=True)
+        self.assertFalse(changed)
+        self.assertIn("no release for Minecraft 1.21.1", message)
+
+    def test_a_dependency_already_in_mods_is_not_missing(self):
+        index = self.index_with("comp-1.1.0+1.21.jar", "comp", ">=1.21", ["1.21"])
+        self.assertEqual(w4ve.resolve_deps(index, ["comp"], self.server), ["fabric-api"])
+        a_jar(self.server.root / "server/mods/fabric-api-0.116.18+1.21.1.jar", "fabric-api", ">=1.21")
+        self.assertEqual(w4ve.resolve_deps(index, ["comp"], self.server), [])
+
+    def test_a_second_copy_of_a_mod_put_there_by_hand_is_refused(self):
+        a_jar(self.server.root / "server/mods/Comp by hand.jar", "comp", ">=1.21")
+        index = self.index_with("comp-1.1.0+1.21.jar", "comp", ">=1.21", ["1.21"])
+        changed, message = w4ve.install_one(self.server, index, "comp", quiet=True)
+        self.assertFalse(changed)
+        self.assertIn("w4ve adopt", message)
+        self.assertEqual([j.name for j in (self.server.root / "server/mods").glob("*.jar")],
+                         ["Comp by hand.jar"])
+
 if __name__ == "__main__":
     unittest.main()
 
