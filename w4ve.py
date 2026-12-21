@@ -8153,6 +8153,16 @@ def _main(argv=None):
             # Esc at the first question: there is nothing before it, so out.
             say(Out.dim("Stopped. Nothing else was changed."))
             result = 3
+        except BrokenPipeError:
+            # `w4ve list | head`: whoever was reading left early. Nothing went
+            # wrong here, and it used to end in a traceback and an error log
+            # (seen in the banco's logs, 21-dic). Point stdout at nothing so the
+            # flush on the way out does not raise again.
+            try:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            except (OSError, ValueError, AttributeError):
+                pass
+            return 0
         except Exception as exc:
             if os.environ.get('W4VE_DEBUG'):
                 raise

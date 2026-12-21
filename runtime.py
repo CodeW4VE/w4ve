@@ -28,6 +28,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from terminalui import Output, Progress, plain
 
+# The plugin host is imported here, once, before any thread exists. Imported
+# lazily, the console reader (`_track_players`, first server line) and the main
+# thread (`start_plugins`) climbed the same package in crossed order: Python
+# raised _DeadlockError in the main thread and the guardian died with a stop
+# request in flight ("guardian hung up", 1 in 10 handover tests under load,
+# 21-dic). A missing or broken plugin host still only costs the plugins.
+try:
+    import mcdr.info  # noqa: F401,E402
+    import mcdr.host  # noqa: F401,E402
+except Exception:  # noqa: BLE001
+    pass
+
 try:
     import rcon as rcon_module
 except ImportError:          # a bare runtime.py still works, minus the fallback
@@ -1796,7 +1808,17 @@ class Guardian:
                             self.listeners.append(conn)
                         conn.sendall(b'{"ok": true, "tailing": true}\n')
                         continue
-                    reply = self.handle(request)
+                    try:
+                        reply = self.handle(request)
+                    except Exception as exc:
+                        # Only OSError was caught here, so anything else killed
+                        # this thread and the caller read "guardian hung up",
+                        # with no trace anywhere (a handover test, 21-dic).
+                        import traceback
+                        self.log("control: %r failed: %s\n%s" % (
+                            request.get("cmd"), exc, traceback.format_exc()))
+                        reply = {"ok": False, "error": "%s failed inside the guardian: %s: %s"
+                                 % (request.get("cmd"), type(exc).__name__, exc)}
                     conn.sendall((json.dumps(reply) + "\n").encode())
         except OSError:
             pass
