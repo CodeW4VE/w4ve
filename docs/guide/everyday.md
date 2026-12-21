@@ -177,7 +177,8 @@ The new guardian takes the running server, console and all, from the old one.
 The server process never changes; players do not notice. `w4ve restart` is not
 the same thing: it restarts Minecraft and keeps the guardian it had.
 
-With a piece that runs its own service next to Minecraft (WaveChat's hub, for
-one), the guardian cannot hand over yet and says so; nothing changes. Then:
-`w4ve stop --guardian` (plain `w4ve stop` leaves the old guardian waiting),
-then `w4ve run`: a minute without the world.
+Pieces that run their own service next to Minecraft (WaveChat's hub, for one)
+come over too, each with its console and without restarting. Only a guardian
+from W4VE 1.0.0 cannot hand over more than one process: it says so and nothing
+changes. That once, `w4ve stop --guardian` (plain `w4ve stop` leaves the old
+guardian waiting) and then `w4ve run`: a minute without the world.

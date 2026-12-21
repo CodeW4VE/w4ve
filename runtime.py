@@ -1257,7 +1257,7 @@ class Guardian:
 
     # -------------------------------------------------------------- handover
 
-    def hand_over(self, conn):
+    def hand_over(self, conn, multi=False):
         """Give a new guardian this server's console, and stand down.
 
         This is what closes the last hole in RFC-0001. The server already
@@ -1279,32 +1279,48 @@ class Guardian:
         if not moving:
             return {"ok": False,
                     "error": "nothing here holds a console to hand over"}
-        if len(moving) > 1:
-            # One socket message carries one array of descriptors, and pairing
-            # them back up with the right process is guesswork this refuses to
-            # do. Multi-process handover is a bigger change than it looks.
+        if len(moving) > 1 and not multi:
+            # The guardian asking is from before multi-process handover: it
+            # reads one process and two descriptors, and anything else would
+            # leave it holding consoles it cannot pair up. Saying no keeps
+            # this server exactly as it is.
             return {"ok": False,
                     "error": "%d processes have consoles, and handover moves one"
                              % len(moving)}
 
-        name, proc = moving[0]
-        entry = {"name": name, "pid": proc.pid, "starttime": proc.starttime,
-                 "started_at": proc.started_at, "state": proc.state,
-                 "ready": proc.ready, "command": list(proc.command),
-                 "cwd": str(proc.cwd)}
-        payload = json.dumps({"ok": True, "handover": 1, "process": entry,
-                              "guardian_pid": os.getpid()}) + "\n"
+        def entry_of(name, proc):
+            return {"name": name, "pid": proc.pid, "starttime": proc.starttime,
+                    "started_at": proc.started_at, "state": proc.state,
+                    "ready": proc.ready, "command": list(proc.command),
+                    "cwd": str(proc.cwd)}
+
+        if multi:
+            # 20-dic: Minecraft and the WaveChat hub. One message, every
+            # console, two descriptors each in the order of `processes`: the
+            # receiver pairs them back by position, never by guessing.
+            body = {"ok": True, "handover": 2,
+                    "processes": [entry_of(name, proc) for name, proc in moving],
+                    "guardian_pid": os.getpid()}
+            fds = [fd for _, proc in moving for fd in proc.console_fds()]
+        else:
+            name, proc = moving[0]
+            body = {"ok": True, "handover": 1, "process": entry_of(name, proc),
+                    "guardian_pid": os.getpid()}
+            fds = proc.console_fds()
+        payload = json.dumps(body) + "\n"
         try:
-            socket.send_fds(conn, [payload.encode()], proc.console_fds())
+            socket.send_fds(conn, [payload.encode()], fds)
         except OSError as exc:
             return {"ok": False, "error": "could not send the console: %s" % exc}
-        proc.let_go_of_console()
+        for _, proc in moving:
+            proc.let_go_of_console()
         self.handed_over = True
-        self.log("handed %s over to another guardian, console and all" % name)
+        names = [name for name, _ in moving]
+        self.log("handed %s over to another guardian, console and all" % ", ".join(names))
         self.release()
         # The reply already went out with the descriptors, and saying it twice
         # would leave a stray line in the new guardian's buffer.
-        return {"ok": True, "sent": True, "process": name}
+        return {"ok": True, "sent": True, "process": names[0], "processes": names}
 
     def take_over(self, timeout=15):
         """Take a running server, console included, from the guardian that has it.
@@ -1319,8 +1335,10 @@ class Guardian:
         conn.settimeout(timeout)
         try:
             conn.connect(str(self.sock_path))
-            conn.sendall(b'{"cmd": "handover"}\n')
-            data, fds, _flags, _addr = socket.recv_fds(conn, 65536, 2)
+            # `multi`: send every console. A guardian from before it ignores
+            # the word and answers the old way, which this still reads.
+            conn.sendall(b'{"cmd": "handover", "multi": true}\n')
+            data, fds, _flags, _addr = socket.recv_fds(conn, 65536, 64)
         except OSError as exc:
             for fd in locals().get("fds") or []:
                 os.close(fd)
@@ -1338,18 +1356,22 @@ class Guardian:
             for fd in fds:
                 os.close(fd)
             return False, answer.get("error", "the other guardian said no")
-        if len(fds) != 2:
+        entries = (answer.get("processes") if answer.get("handover") == 2
+                   else [answer.get("process") or {}])
+        if not isinstance(entries, list) or not entries or len(fds) != 2 * len(entries):
             for fd in fds:
                 os.close(fd)
-            return False, "expected two descriptors, got %d" % len(fds)
-
-        entry = answer.get("process") or {}
-        name = entry.get("name") or "server"
-        proc = self.watched.get(name)
-        if proc is None:
-            proc = self.add_service(name, entry.get("command") or [],
-                                    entry.get("cwd") or str(self.root),
-                                    restart="never")
+            return False, ("expected two descriptors for each of %d processes, got %d"
+                           % (len(entries) if isinstance(entries, list) else 0, len(fds)))
+        taking = []
+        for entry in entries:
+            name = entry.get("name") or "server"
+            proc = self.watched.get(name)
+            if proc is None:
+                proc = self.add_service(name, entry.get("command") or [],
+                                        entry.get("cwd") or str(self.root),
+                                        restart="never")
+            taking.append((name, proc, entry))
         # The old guardian releases its lock as it hands over, but it does it
         # after we have the descriptors, so the file can be a moment behind.
         limit = time.time() + timeout
@@ -1363,11 +1385,13 @@ class Guardian:
                 os.close(fd)
             return False, "took the console but never got the lock (%s has it)" % holder
 
-        proc.inherit(entry, fds[0], fds[1])
-        self.log("took %s over from guardian %s, without restarting it"
-                 % (name, answer.get("guardian_pid")))
+        for number, (name, proc, entry) in enumerate(taking):
+            proc.inherit(entry, fds[2 * number], fds[2 * number + 1])
+        names = ", ".join("%s (pid %s)" % (name, proc.pid) for name, proc, _ in taking)
+        self.log("took %s over from guardian %s, without restarting %s"
+                 % (names, answer.get("guardian_pid"), "them" if len(taking) > 1 else "it"))
         self.snapshot()
-        return True, "took over %s (pid %s), console and all" % (name, proc.pid)
+        return True, "took over %s, console and all" % names
 
     # ----------------------------------------------------------- control sock
 
@@ -1647,7 +1671,7 @@ class Guardian:
                         # Has to be answered here and not in `handle()`: the
                         # descriptors travel over this connection, and
                         # `handle()` only ever sees the parsed request.
-                        reply = self.hand_over(conn)
+                        reply = self.hand_over(conn, multi=bool(request.get("multi")))
                         if reply.get("ok"):
                             # The answer already went out WITH the descriptors.
                             # Sending it again would raise on a connection the
@@ -1783,8 +1807,10 @@ class Guardian:
                     # this said "Start Minecraft with `w4ve start`" to a
                     # server that was running. Nothing changed: say so, and
                     # how to switch when a minute without the world is fine.
-                    why = (" A server with a piece that runs its own service (WaveChat, for one) "
-                           "cannot be handed over yet." if "consoles" in refused else "")
+                    why = (" That guardian is from before W4VE could hand over more than one "
+                           "process (Minecraft and the WaveChat hub, for one), so this switch "
+                           "needs a minute without the world once; the next ones will not."
+                           if "consoles" in refused else "")
                     return 1, ("The running guardian (pid %s) kept the server: %s.%s Nothing changed; "
                                "it goes on with the version it started with. To switch now, with a "
                                "minute without the world: `w4ve stop --guardian`, then `w4ve run`."

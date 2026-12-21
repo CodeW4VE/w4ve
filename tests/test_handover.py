@@ -115,27 +115,81 @@ class HandoverCase(unittest.TestCase):
 
     # ----------------------------------------------------------------- tests
 
-    def test_a_refused_handover_says_nothing_changed_and_how_to_switch(self):
-        # 20-dic, banco: a guardian with Minecraft and the WaveChat hub refused
-        # ("2 processes have consoles"), and the new one said "Start Minecraft
-        # with `w4ve start`" to a server that was running.
+    def start_pair(self):
+        """A guardian with Minecraft AND a service, like a server with WaveChat."""
         argv = [sys.executable, GUARD, str(self.tmp), "--service", "hub",
                 sys.executable, FAKE, "--boot", "0.2", "--", sys.executable, FAKE, "--boot", "0.2"]
         first = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  universal_newlines=True)
         self.guardians.append(first)
+        return first
+
+    def pids(self, client):
+        reply = client.call({"cmd": "status"})
+        return {e["name"]: (e.get("pid"), e.get("owned"), e.get("state"))
+                for e in reply.get("processes", [])} if reply.get("ok") else {}
+
+    def test_minecraft_and_a_service_change_guardian_together(self):
+        # 20-dic, banco: the WaveChat hub made every update cost a minute
+        # without the world. Both must come over, consoles and pids intact.
+        first = self.start_pair()
         one = self.client()
         self.assertTrue(wait_for(lambda: one.call({"cmd": "ping"}).get("ok")))
-        before = self.wait_ready(one)
+        self.wait_ready(one)
+        self.assertTrue(wait_for(lambda: self.pids(one).get("hub", (None,))[0]))
+        before = self.pids(one)
         second = self.start_guardian(take_over=True)
-        out, _ = second.communicate(timeout=30)
-        said = " ".join(out.split())
-        self.assertEqual(second.returncode, 1, out)
+        self.assertTrue(wait_for(lambda: first.poll() is not None, seconds=20),
+                        "the guardian that handed over never left")
+        self.assertIsNone(second.poll(), "the new guardian died instead")
+        two = self.client()
+        self.assertTrue(wait_for(lambda: self.pids(two).get("hub")))
+        after = self.pids(two)
+        for name in ("server", "hub"):
+            self.assertEqual(after[name][0], before[name][0], "%s was restarted" % name)
+            self.assertTrue(after[name][1], "%s came over without its console" % name)
+            self.assertEqual(after[name][2], "running")
+        heard, seen = self.console_says(two, "after", "Unknown or incomplete command: after")
+        self.assertTrue(heard, "the new guardian cannot talk to Minecraft: %s" % seen[-5:])
+
+    def test_a_guardian_that_asks_for_one_process_gets_a_no_and_nothing_moves(self):
+        # What a 1.0.0 guardian sends. It cannot pair up several consoles, so
+        # the answer is no, and this server goes on exactly as it was.
+        first = self.start_pair()
+        one = self.client()
+        self.assertTrue(wait_for(lambda: one.call({"cmd": "ping"}).get("ok")))
+        self.wait_ready(one)
+        self.assertTrue(wait_for(lambda: self.pids(one).get("hub", (None,))[0]))
+        before = self.pids(one)
+        import socket
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        conn.settimeout(10)
+        conn.connect(str(runtime.Guardian(self.tmp).sock_path))
+        conn.sendall(b'{"cmd": "handover"}\n')
+        data, fds, _f, _a = socket.recv_fds(conn, 65536, 8)
+        conn.close()
+        self.assertEqual(fds, [])
+        self.assertIn("2 processes have consoles", data.decode())
+        time.sleep(0.5)
+        self.assertIsNone(first.poll(), "the guardian must go on")
+        self.assertEqual(self.pids(one), before)
+        heard, _ = self.console_says(one, "still", "Unknown or incomplete command: still")
+        self.assertTrue(heard, "it lost its console")
+
+    def test_a_refusal_from_an_older_guardian_says_nothing_changed_and_how_to_switch(self):
+        from unittest import mock
+        guardian = runtime.Guardian(self.tmp)
+        with mock.patch.object(guardian, "take_over",
+                               return_value=(False, "2 processes have consoles, and handover moves one")), \
+                mock.patch.object(guardian, "claim", return_value=(False, 4242)), \
+                mock.patch.object(runtime, "Output"):
+            code, said = guardian.run(take_over=True)
+        said = " ".join(said.split())
+        self.assertEqual(code, 1)
         self.assertIn("kept the server", said)
+        self.assertIn("from before W4VE could hand over more than one process", said)
         self.assertIn("`w4ve stop --guardian`, then `w4ve run`", said)
         self.assertNotIn("w4ve start`", said)
-        self.assertIsNone(first.poll(), "the first guardian must go on")
-        self.assertEqual(self.server(one).get("pid"), before.get("pid"))
 
     def test_the_new_guardian_takes_the_console_and_the_pid_never_changes(self):
         first = self.start_guardian()
