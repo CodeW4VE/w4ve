@@ -6998,6 +6998,8 @@ def cmd_run(args, index):
     # A person at a terminal gets it back; Docker, systemd and scripts have no
     # terminal and keep the guardian in the foreground, as they always did.
     interactive = sys.stdin.isatty() and sys.stdout.isatty() and os.name == 'posix'
+    if args.take_over and interactive and not getattr(args, 'here', False) and not args.quiet:
+        return take_over_in_background(server, rt, args)
     if getattr(args, 'background', False) or (
             interactive and not getattr(args, 'here', False) and not args.take_over and not args.quiet):
         return run_in_background(server, rt, args)
@@ -7058,6 +7060,71 @@ def cmd_run(args, index):
         if '`w4ve ' not in message:
             Output().next('w4ve doctor')
     return code
+
+
+def take_over_in_background(server, rt, args, wait=60):
+    """`w4ve run --take-over` at a terminal: the new guardian gets its own session too.
+
+    20-dic, banco: in the foreground the new guardian lived as long as the
+    terminal, so closing the SSH session after an upgrade took the world with
+    it. Like `run`, it now moves to its own session and the terminal comes
+    back once it holds the server, or with the reason it could not.
+    """
+    if os.name != 'posix':
+        problem('--take-over needs Linux or macOS')
+        return 2
+    client = rt.Client(server.root)
+    if not client.connected():
+        say("No guardian is running here, so there is nothing to take over.")
+        Output().then('w4ve run')
+        return 0
+    before = client.call({'cmd': 'ping'}).get('guardian_pid')
+    logs = server.root / 'w4ve' / 'logs'
+    logs.mkdir(parents=True, exist_ok=True)
+    log_path = logs / 'guardian.log'
+    marker = time.strftime('--- w4ve run --take-over, %Y-%m-%d %H:%M:%S ---')
+    argv = [sys.executable, str(Path(__file__).resolve()), '--dir', str(server.root), 'run', '--quiet', '--take-over']
+    with open(log_path, 'ab') as log:
+        log.write(('\n' + marker + '\n').encode())
+        log.flush()
+        child = subprocess.Popen(argv, cwd=server.root, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+    progress = Progress('Handing the server to the new guardian', 1, 1)
+    deadline = time.monotonic() + wait
+    while True:
+        if child.poll() is not None:
+            progress.finish()
+            said = []
+            with contextlib.suppress(OSError):
+                text = log_path.read_text(encoding='utf-8', errors='replace')
+                said = [plain(l).strip() for l in text.split(marker, 1)[-1].splitlines() if plain(l).strip()]
+            # The child wraps its message for a terminal: take the whole
+            # paragraph, up to its arrow, not only its first line.
+            start = next((i for i in range(len(said) - 1, -1, -1)
+                          if said[i].startswith('✗') or said[i].startswith('error:')), None)
+            if start is None:
+                reason = said[-1] if said else 'the new guardian stopped right after starting'
+            else:
+                block = []
+                for line in said[start:]:
+                    if line.startswith('→'):
+                        break
+                    block.append(line)
+                reason = ' '.join(block).lstrip('✗').replace('error:', '', 1).strip()
+            problem(' '.join(reason.split()))
+            return 1
+        now = client.call({'cmd': 'ping'}).get('guardian_pid') if client.connected() else None
+        if now and now == child.pid and now != before:
+            progress.update(100)
+            progress.finish()
+            say(f"{Out.sym('ok')} W4VE {VERSION} holds the server now; Minecraft never stopped")
+            Output().then('w4ve status')
+            return 0
+        if time.monotonic() > deadline:
+            progress.finish()
+            problem(f'the handover did not finish within {wait} s; `w4ve status` shows who holds the server')
+            return 1
+        time.sleep(.3)
 
 
 def run_in_background(server, rt, args, wait=300):
@@ -7531,7 +7598,7 @@ def cmd_self_update(args, index):
     if bin_dir != Path.home() / ".local/bin":
         where += f" --bin-dir {bin_dir}"
     say(Out.dim(f"    back to {VERSION}: python3 {prefix}/install.py --rollback {VERSION}{where}"))
-    say(Out.dim("    a guardian that is running keeps the old version until it restarts"))
+    say(Out.dim("    a running server keeps the old version until `w4ve run --take-over` in its folder"))
     return 0
 
 

@@ -174,4 +174,9 @@ w4ve run --take-over
 ```
 
 The new guardian takes the running server, console and all, from the old one.
-The server process never changes; players do not notice.
+The server process never changes; players do not notice. `w4ve restart` is not
+the same thing: it restarts Minecraft and keeps the guardian it had.
+
+With a piece that runs its own service next to Minecraft (WaveChat's hub, for
+one), the guardian cannot hand over yet and says so; nothing changes. Then:
+`w4ve stop`, then `w4ve run`, a minute without the world.

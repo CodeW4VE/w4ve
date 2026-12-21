@@ -1764,6 +1764,7 @@ class Guardian:
         boot is worse than one that restarts.
         """
         inherited = []
+        refused = None
         if take_over:
             ok, message = self.take_over()
             self.log("handover: " + message)
@@ -1771,10 +1772,23 @@ class Guardian:
                 inherited = [name for name, proc in self.watched.items()
                              if proc.owned and proc.stdin]
             else:
+                refused = message
                 Output().write(message)
         if not inherited:
             got_it, holder = self.claim()
             if not got_it:
+                if refused is not None:
+                    # 20-dic, banco: a guardian watching Minecraft and the
+                    # WaveChat hub refused ("2 processes have consoles"), and
+                    # this said "Start Minecraft with `w4ve start`" to a
+                    # server that was running. Nothing changed: say so, and
+                    # how to switch when a minute without the world is fine.
+                    why = (" A server with a piece that runs its own service (WaveChat, for one) "
+                           "cannot be handed over yet." if "consoles" in refused else "")
+                    return 1, ("The running guardian (pid %s) kept the server: %s.%s Nothing changed; "
+                               "it goes on with the version it started with. To switch now, with a "
+                               "minute without the world: `w4ve stop`, then `w4ve run`."
+                               % (holder or "?", refused, why))
                 # Usually the guardian of an earlier `w4ve run` that is still
                 # up after `w4ve stop`: it is waiting, not stuck.
                 return 1, ("W4VE is already watching this server (guardian pid %s). "

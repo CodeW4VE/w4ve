@@ -175,4 +175,9 @@ w4ve run --take-over
 ```
 
 El guardián nuevo le quita al viejo el server corriendo, con consola y todo.
-El proceso del server nunca cambia; los jugadores ni se enteran.
+El proceso del server nunca cambia; los jugadores ni se enteran. `w4ve restart`
+no es lo mismo: reinicia Minecraft y se queda con el guardián que tenía.
+
+Con una pieza que corre su propio servicio al lado de Minecraft (el hub de
+WaveChat, por ejemplo), el guardián todavía no puede traspasarlo y lo dice; no
+cambia nada. Entonces: `w4ve stop` y después `w4ve run`, un minuto sin mundo.

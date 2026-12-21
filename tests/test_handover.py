@@ -115,6 +115,28 @@ class HandoverCase(unittest.TestCase):
 
     # ----------------------------------------------------------------- tests
 
+    def test_a_refused_handover_says_nothing_changed_and_how_to_switch(self):
+        # 20-dic, banco: a guardian with Minecraft and the WaveChat hub refused
+        # ("2 processes have consoles"), and the new one said "Start Minecraft
+        # with `w4ve start`" to a server that was running.
+        argv = [sys.executable, GUARD, str(self.tmp), "--service", "hub",
+                sys.executable, FAKE, "--boot", "0.2", "--", sys.executable, FAKE, "--boot", "0.2"]
+        first = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 universal_newlines=True)
+        self.guardians.append(first)
+        one = self.client()
+        self.assertTrue(wait_for(lambda: one.call({"cmd": "ping"}).get("ok")))
+        before = self.wait_ready(one)
+        second = self.start_guardian(take_over=True)
+        out, _ = second.communicate(timeout=30)
+        said = " ".join(out.split())
+        self.assertEqual(second.returncode, 1, out)
+        self.assertIn("kept the server", said)
+        self.assertIn("`w4ve stop`, then `w4ve run`", said)
+        self.assertNotIn("w4ve start`", said)
+        self.assertIsNone(first.poll(), "the first guardian must go on")
+        self.assertEqual(self.server(one).get("pid"), before.get("pid"))
+
     def test_the_new_guardian_takes_the_console_and_the_pid_never_changes(self):
         first = self.start_guardian()
         one = self.client()

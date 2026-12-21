@@ -119,12 +119,15 @@ def first_steps(command, *, setup=None, server_dir=None, banner=None, updated=Fa
         if updated and setup in (None, 'none') and not server_dir:
             # 20-dic: `w4ve self-update` runs this with --setup none, and every
             # update ended in "Next step: w4ve init" beside a server that existed.
-            note = 'A running server keeps the old version until `w4ve restart` in its folder.'
+            # `w4ve restart` restarts Minecraft, not the guardian: it kept the
+            # old version (seen on the banco, 20-dic).
+            note = ('A running server keeps the old version until its guardian changes: '
+                    '`w4ve run --take-over` in its folder.')
             if view:
                 output(ui.Style.paint('  ' + note, ui.Palette.dim))
-                view.card('W4VE updated', 'w4ve status')
+                view.card('W4VE updated', 'w4ve run --take-over')
             else:
-                output('W4VE updated. ' + note + ' Next: w4ve status')
+                output('W4VE updated. ' + note)
             return 0
         if terminal is None and setup is None:
             if view:

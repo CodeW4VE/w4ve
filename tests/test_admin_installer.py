@@ -32,7 +32,8 @@ class InstallerExperienceTests(unittest.TestCase):
                 self.assertEqual(install.main(), 0)
         said = out.getvalue()
         self.assertIn('W4VE updated', said)
-        self.assertIn('w4ve status', said)
+        self.assertIn('w4ve run --take-over', said)
+        self.assertNotIn('w4ve restart', said)
         self.assertNotIn('w4ve init', said)
 
     def test_a_first_install_still_points_at_init(self):
