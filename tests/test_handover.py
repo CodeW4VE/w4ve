@@ -132,7 +132,7 @@ class HandoverCase(unittest.TestCase):
         said = " ".join(out.split())
         self.assertEqual(second.returncode, 1, out)
         self.assertIn("kept the server", said)
-        self.assertIn("`w4ve stop`, then `w4ve run`", said)
+        self.assertIn("`w4ve stop --guardian`, then `w4ve run`", said)
         self.assertNotIn("w4ve start`", said)
         self.assertIsNone(first.poll(), "the first guardian must go on")
         self.assertEqual(self.server(one).get("pid"), before.get("pid"))

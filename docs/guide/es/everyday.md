@@ -180,4 +180,5 @@ no es lo mismo: reinicia Minecraft y se queda con el guardián que tenía.
 
 Con una pieza que corre su propio servicio al lado de Minecraft (el hub de
 WaveChat, por ejemplo), el guardián todavía no puede traspasarlo y lo dice; no
-cambia nada. Entonces: `w4ve stop` y después `w4ve run`, un minuto sin mundo.
+cambia nada. Entonces: `w4ve stop --guardian` (con `w4ve stop` solo, el
+guardián viejo se queda esperando) y después `w4ve run`: un minuto sin mundo.

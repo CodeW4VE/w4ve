@@ -179,4 +179,5 @@ the same thing: it restarts Minecraft and keeps the guardian it had.
 
 With a piece that runs its own service next to Minecraft (WaveChat's hub, for
 one), the guardian cannot hand over yet and says so; nothing changes. Then:
-`w4ve stop`, then `w4ve run`, a minute without the world.
+`w4ve stop --guardian` (plain `w4ve stop` leaves the old guardian waiting),
+then `w4ve run`: a minute without the world.

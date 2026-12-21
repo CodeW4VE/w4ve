@@ -1787,7 +1787,7 @@ class Guardian:
                            "cannot be handed over yet." if "consoles" in refused else "")
                     return 1, ("The running guardian (pid %s) kept the server: %s.%s Nothing changed; "
                                "it goes on with the version it started with. To switch now, with a "
-                               "minute without the world: `w4ve stop`, then `w4ve run`."
+                               "minute without the world: `w4ve stop --guardian`, then `w4ve run`."
                                % (holder or "?", refused, why))
                 # Usually the guardian of an earlier `w4ve run` that is still
                 # up after `w4ve stop`: it is waiting, not stuck.
