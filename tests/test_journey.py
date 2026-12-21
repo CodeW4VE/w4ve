@@ -420,5 +420,23 @@ class ReloadTests(unittest.TestCase):
                         proc.stop(1)
 
 
+
+class SameVersionInstallTests(unittest.TestCase):
+    def test_an_install_that_installed_nothing_does_not_say_installed(self):
+        # 20-dic, banco: "already installed" and then "✓ Installed" in green.
+        with tempfile.TemporaryDirectory() as directory:
+            make_server(directory)
+            piece = str(Path(directory) / 'hub-1.0.0.w4ve')
+            args = w4ve.build_parser().parse_args(['--dir', directory, 'install', piece, '-y'])
+            out = io.StringIO()
+            with mock.patch.object(w4ve, 'install_packages', return_value=0), \
+                    mock.patch.object(w4ve, 'installation_card') as card, \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                self.assertEqual(w4ve.cmd_install(args, {}), 0)
+            said = ' '.join(out.getvalue().split())
+            card.assert_not_called()
+            self.assertIn('already here', said)
+            self.assertIn('--force', said)
+
 if __name__ == '__main__':
     unittest.main()

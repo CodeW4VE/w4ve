@@ -2018,8 +2018,17 @@ def cmd_install(args, index):
             problem("install a .w4ve package on its own, not mixed with catalog ids")
             return 2
         cards = Output.cards
+        before = len(JUST_INSTALLED)
         result = install_packages(server, packages, args)
         if not result and Output.cards == cards:  # configure already closed it
+            if not args.dry_run and len(JUST_INSTALLED) == before:
+                # Every package was already there at that version: saying
+                # "Installed" in green next to "already installed" (banco,
+                # 20-dic) made the owner wonder which one was true.
+                Output().card('Nothing installed: that version is already here',
+                              'w4ve install ' + ' '.join(shlex.quote(p) for p in packages)
+                              + ' --force')
+                return 0
             installation_card(Server(server.root), args)
         return result
     targets = list(args.ids)
