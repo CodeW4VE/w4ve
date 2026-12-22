@@ -8295,7 +8295,7 @@ def show_notes(root):
 def console(server):
     """`w4ve` alone at a terminal: the board, then a prompt (4-nov, the admin's idea).
 
-    In the spirit of Claude Code: Enter on an empty line runs the next step
+    Enter on an empty line runs the next step
     of the way, `/` lists the commands, Tab completes them, `/btw` writes a
     note in this server's journal without leaving, and any command is typed
     without `w4ve` in front. Scripts and pipes keep the plain status board.

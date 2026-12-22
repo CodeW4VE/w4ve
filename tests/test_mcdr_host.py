@@ -172,6 +172,12 @@ class HostCase(unittest.TestCase):
         self.assertEqual(module.seen[-1], "!!hi")
         self.assertEqual(len(self.server.sent), 2)
 
+    def test_unsigned_chat_reaches_the_plugin_too(self):
+        """Offline mode and proxies: the server writes [Not Secure] in front."""
+        host = self.host()
+        host.feed_line("[14:32:10] [Server thread/INFO]: [Not Secure] <TVTvirus> !!hi")
+        self.assertEqual(host.plugin_instance("greeter").seen[-1], "!!hi")
+
     def test_what_it_says_arrives_as_a_tellraw_with_the_formatting_intact(self):
         host = self.host()
         host.feed_line("[14:32:10] [Server thread/INFO]: <TVTvirus> !!hi")

@@ -32,8 +32,10 @@ BUKKIT = re.compile(
 # (`plugins` stopped showing the other servers' chat on 9-dic).
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
-# `<TVTvirus> hello`, which is what a player saying something looks like.
-CHAT = re.compile(r"^<(?P<player>[^>]+)> (?P<message>.*)$")
+# `<TVTvirus> hello`, which is what a player saying something looks like. Since 1.19
+# the server writes `[Not Secure] ` in front when the message is not signed (an offline
+# mode server, or one behind a proxy). MCDR reads both, and so do its plugins.
+CHAT = re.compile(r"^(?:\[Not Secure\] )?<(?P<player>[^>]+)> (?P<message>.*)$")
 
 # `[w4ve-companion] <TVTvirus> !!w4ve status`: what the companion plugin logs when a player
 # runs `/w4ve status`. Treated as that player typing the `!!` line, without it going to public
