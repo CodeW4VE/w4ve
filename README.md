@@ -6,7 +6,7 @@
 
 A command line tool that installs, runs and maintains a Fabric Minecraft server.
 
-![w4ve status and w4ve search in a terminal](docs/img/terminal.png)
+![Installing a mod, checking the server and finding a missing file, in a terminal](docs/img/terminal.png)
 
 [Guide](https://docs.w4ve.xyz/guide/w4ve/) · [Español](https://docs.w4ve.xyz/es/guide/w4ve/) · [Catalog](https://docs.w4ve.xyz/pieces/) · [Discord](https://discord.gg/keyy8As)
 
