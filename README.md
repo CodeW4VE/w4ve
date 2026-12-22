@@ -1,20 +1,24 @@
 # w4ve
 
-**W4VE, Ware 4 Vanilla Experience**, installs, runs and looks after your
-Fabric Minecraft server.
+[![Release](https://img.shields.io/github/v/release/CodeW4VE/w4ve?label=release)](https://github.com/CodeW4VE/w4ve/releases)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-- **An app store for your server.** `w4ve install carpet` downloads the right
-  jar for your Minecraft version and brings along what it needs.
-- **A caretaker.** `w4ve run` starts the server, restarts it if it crashes,
-  saves before stopping, and runs the programs some mods need next to the
-  game.
-- **Your MCDReforged plugins keep working**, without MCDR.
-- **Nothing is locked in.** Your world, jars and configs stay normal files.
-  Stop using W4VE and the server still starts with plain Java.
+A command line tool that installs, runs and maintains a Fabric Minecraft server.
 
-**[Read the guide](https://docs.w4ve.xyz/guide/w4ve/)** · [Español](https://docs.w4ve.xyz/es/guide/w4ve/) · [The catalog](https://docs.w4ve.xyz/pieces/)
+![w4ve status and w4ve search in a terminal](docs/img/terminal.png)
 
-## Three commands
+[Guide](https://docs.w4ve.xyz/guide/w4ve/) · [Español](https://docs.w4ve.xyz/es/guide/w4ve/) · [Catalog](https://docs.w4ve.xyz/pieces/) · [Discord](https://discord.gg/keyy8As)
+
+## Features
+
+- **Installs mods and plugins** in the right version for your Minecraft, with their dependencies.
+- **Runs the server**: restarts it after a crash, saves before stopping, and runs the services some mods need.
+- **Runs MCDReforged plugins** without MCDReforged.
+- **Finds problems** with `w4ve doctor`, which gives the command that fixes each one.
+- **Does not lock you in.** The world, jars and configuration stay ordinary files, and the server still starts with plain Java.
+
+## Quick start
 
 ```sh
 curl -fsSL https://github.com/CodeW4VE/w4ve/releases/latest/download/get.sh | sh
@@ -26,7 +30,7 @@ w4ve run                # starts the server and looks after it
 `w4ve init` says what it found and what it is going to do before it does
 anything. It never moves or deletes a file.
 
-After that, the everyday ones:
+Everyday commands:
 
 ```sh
 w4ve install shapeboard     # add a piece; it asks what it needs to know
@@ -36,13 +40,13 @@ w4ve update                 # move everything to its newest version
 w4ve backup now --world     # config snapshot, plus the world through PrimeBackup
 ```
 
-## How it works, in one picture
+## How it works
 
 ![The model](docs/guide/img/the-model.svg)
 
 You say what the server should have in `w4ve.toml`; W4VE makes the folder
 match, and the guardian keeps Minecraft and its services running.
-[The full explanation](docs/guide/how-it-works.md) has no code.
+See [the full explanation](docs/guide/how-it-works.md).
 
 ## The guide
 
@@ -81,4 +85,6 @@ python3 tools/build_distribution.py --out build/distribution   # the release arc
 How releases are built and checked, the plugin protocol and the local API are
 in the [reference](docs/guide/reference.md).
 
-MIT. Part of [W4VE](https://github.com/CodeW4VE), Ware 4 Vanilla Experience.
+## License
+
+[MIT](LICENSE)
